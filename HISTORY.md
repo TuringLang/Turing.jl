@@ -1,6 +1,9 @@
-# 0.49.1
+# 0.49.1 (unreleased)
 
-`ESS` now centres its proposals on the mean of the joint prior over the variables it samples, rather than on each variable's prior mean at the initial values, which biased the chain when one of those priors depended on another ([#2906](https://github.com/TuringLang/Turing.jl/pull/2906)).
+  - `MH(cov_matrix)` no longer checks gradients at initialization, and gradient-free external samplers can use `adtype=ADTypes.NoAutoDiff()` ([#2920](https://github.com/TuringLang/Turing.jl/pull/2920)).
+  - `MH(cov_matrix)` rejects discrete variables, and `Gibbs` checks each component's support for discrete variables ([#2921](https://github.com/TuringLang/Turing.jl/pull/2921)).
+  - `loglikelihood` of a MAP result now returns the log likelihood at the fitted parameters. It previously returned the log joint ([#2926](https://github.com/TuringLang/Turing.jl/pull/2926)).
+  - `ESS` now centres its proposals on the mean of the joint prior over the variables it samples, rather than on each variable's prior mean at the initial values, which biased the chain when one of those priors depended on another ([#2906](https://github.com/TuringLang/Turing.jl/pull/2906)).
 
 # 0.49.0
 
