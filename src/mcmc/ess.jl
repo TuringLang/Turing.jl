@@ -3,6 +3,10 @@
 
 Elliptical slice sampling algorithm.
 
+Every variable `ESS` samples must have a Gaussian prior (`Normal`, `NormalCanon` or an
+`AbstractMvNormal`), given the values of the variables before it. Such a prior may depend on
+other variables, including ones `ESS` samples in the same block.
+
 # Examples
 ```jldoctest; setup = :(Random.seed!(1))
 julia> @model function gdemo(x)
@@ -22,16 +26,26 @@ Mean
 """
 struct ESS <: AbstractSampler end
 
+# ESS runs in whitened coordinates `z`, whose prior is a standard normal. The parameters are
+# rebuilt from `z` in evaluation order, each as `mean(dist) + L * z` with `dist` its prior given
+# the values set so far and `L` the Cholesky factor of `cov(dist)`. The prior over the
+# parameters is then the pushforward of the standard normal whatever the dependence between
+# them, so no prior mean has to be computed: the ellipse is centred on `z = 0`.
+#
+# Centring the ellipse on each variable's own prior mean instead is only correct when no prior
+# depends on another variable in the block: for `m ~ Normal(); x ~ Normal(m, 1)` it centred `x`
+# on `m` rather than on the joint prior mean `0`, and the chain converged to the wrong posterior.
+# With no such dependence `x = mean + L * z` is a fixed affine map, so the two agree.
 struct TuringESSState{
     L<:DynamicPPL.LogDensityFunction,
     P<:AbstractVector{<:Real},
+    Z<:AbstractVector{<:Real},
     R<:Real,
-    M<:AbstractVector{<:Real},
 }
     ldf::L
     params::P
+    whitened::Z
     loglikelihood::R
-    prior_means::M
 end
 
 # always accept in the first step
@@ -43,7 +57,7 @@ function AbstractMCMC.step(
     initial_params,
     kwargs...,
 )
-    # Set up a LogDensityFunction which evaluates the model's log-likelihood.
+    # The LogDensityFunction is only used for its layout of the parameter vector.
     # Note that this costs one model evaluation (fine since it's only in the first step)
     loglike_ldf = DynamicPPL.LogDensityFunction(
         model, DynamicPPL.getloglikelihood, DynamicPPL.UnlinkAll()
@@ -72,8 +86,8 @@ function AbstractMCMC.step(
     end
 
     transition = discard_sample ? nothing : DynamicPPL.ParamsWithStats(accs)
-    means = prior_means(model, loglike_ldf)
-    state = TuringESSState(loglike_ldf, vector_params, loglike, means)
+    whitened = whiten(loglike_ldf, priors, vector_params)
+    state = TuringESSState(loglike_ldf, vector_params, whitened, loglike)
     return transition, state
 end
 
@@ -88,144 +102,152 @@ function AbstractMCMC.step(
     # define previous sampler state
     # (do not use cache to avoid in-place sampling from prior)
     wrapped_state = EllipticalSliceSampling.ESSState(
-        state.params, state.loglikelihood, nothing
+        state.whitened, state.loglikelihood, nothing
     )
 
     # compute next state
-    sample, new_wrapped_state = AbstractMCMC.step(
+    likelihood = ESSLikelihood(model, state)
+    whitened, new_wrapped_state = AbstractMCMC.step(
         rng,
-        EllipticalSliceSampling.ESSModel(
-            ESSPrior(state.ldf, state.prior_means), ESSLikelihood(state.ldf)
-        ),
+        EllipticalSliceSampling.ESSModel(ESSPrior(state.whitened), likelihood),
         EllipticalSliceSampling.ESS(),
         wrapped_state,
     )
+    # The sampler returns the last proposal it evaluated, so its parameters are already known.
+    params = if likelihood.last_whitened[] == whitened
+        likelihood.last_params[]
+    else
+        last(unwhiten(model, state.ldf, whitened))
+    end
 
-    transition = discard_sample ? nothing : DynamicPPL.ParamsWithStats(sample, state.ldf)
+    transition = discard_sample ? nothing : DynamicPPL.ParamsWithStats(params, state.ldf)
     new_state = TuringESSState(
-        state.ldf, sample, new_wrapped_state.loglikelihood, state.prior_means
+        state.ldf, params, copy(whitened), new_wrapped_state.loglikelihood
     )
     return transition, new_state
 end
 
 """
-    InitFromPriorMean()
+    InitFromWhitened(whitened, ldf)
 
-Set each variable to the mean of its prior, evaluated with the variables it depends on already
-set to theirs.
+Set each variable to `mean(dist) + L * z`, where `dist` is its prior given the variables set
+before it, `L` the Cholesky factor of `cov(dist)` and `z` its part of `whitened` in the layout
+of `ldf`.
 """
-struct InitFromPriorMean <: DynamicPPL.AbstractInitStrategy end
+struct InitFromWhitened{Z<:AbstractVector{<:Real},L<:DynamicPPL.LogDensityFunction} <:
+       DynamicPPL.AbstractInitStrategy
+    whitened::Z
+    ldf::L
+end
 function DynamicPPL.init(
-    ::Random.AbstractRNG, ::VarName, dist::Distribution, ::InitFromPriorMean
+    ::Random.AbstractRNG, vn::VarName, dist::Distribution, init::InitFromWhitened
 )
-    # `mean` may return the distribution's own parameter array (e.g. `MvNormal`'s `μ`), which
-    # the model could then mutate.
-    return DynamicPPL.TransformedValue(copy(mean(dist)), DynamicPPL.NoTransform())
+    range = DynamicPPL.get_range_and_transform(init.ldf, vn).range
+    value = _unwhiten(dist, view(init.whitened, range))
+    return DynamicPPL.TransformedValue(value, DynamicPPL.NoTransform())
 end
 
-"""
-    prior_means(model, ldf)
-
-The mean of the joint prior over the variables `ldf` samples, laid out as `ldf`'s vector.
-
-ESS needs the mean of the joint prior, not of each variable's prior given the current values
-of the others: `m ~ Normal(); x ~ Normal(m, 1)` has a joint prior with mean zero for `x`
-whatever `m` is. The joint prior is Gaussian only if each variable's mean is linear in the
-variables it depends on and its covariance does not depend on them, and then setting every
-variable to its mean in evaluation order gives the joint mean exactly.
-
-That evaluation runs the whole model at the mean, which the rest of the model need not accept:
-`y ~ Beta(abs(x), 1)` throws at `x = 0`, a point sampling never lands on. If it throws, the
-means are taken from each variable's own prior instead, which is exact when no prior in the
-block depends on another variable in it, and that is checked rather than assumed.
-"""
-function prior_means(model::DynamicPPL.Model, ldf::DynamicPPL.LogDensityFunction)
-    accs = DynamicPPL.OnlyAccsVarInfo(DynamicPPL.VectorParamAccumulator(ldf))
-    try
-        # `InitFromPriorMean` draws nothing, so any RNG will do.
-        _, accs = DynamicPPL.init!!(
-            Random.default_rng(), model, accs, InitFromPriorMean(), DynamicPPL.UnlinkAll()
-        )
-    catch e
-        e isa Union{ArgumentError,DomainError} || rethrow()
-        return independent_prior_means(model, ldf)
-    end
-    return DynamicPPL.get_vector_params(accs)
+function _unwhiten(dist::UnivariateDistribution, z::AbstractVector)
+    return mean(dist) + std(dist) * only(z)
+end
+function _unwhiten(dist::AbstractMvNormal, z::AbstractVector)
+    return mean(dist) + _cholesky_lower(dist) * z
+end
+function _whiten(dist::UnivariateDistribution, x::AbstractVector)
+    return (only(x) - mean(dist)) / std(dist)
+end
+function _whiten(dist::AbstractMvNormal, x::AbstractVector)
+    return _cholesky_lower(dist) \ (x - mean(dist))
 end
 
-# Each variable's own prior mean, provided it does not depend on the rest of the block: the
-# conditional prior means at two prior draws differ if any of them does. The draws use their
-# own RNG so as not to advance the caller's.
-function independent_prior_means(
-    model::DynamicPPL.Model, ldf::DynamicPPL.LogDensityFunction
+# `MvNormal` keeps the factorisation of its covariance, so this reuses it.
+_cholesky_lower(dist::MvNormal) = cholesky(dist.Σ).L
+_cholesky_lower(dist::AbstractMvNormal) = cholesky(Symmetric(cov(dist))).L
+
+"""
+    unwhiten(model, ldf, whitened)
+
+Run `model` with its parameters rebuilt from `whitened`, and return the log-likelihood and the
+parameters in the layout of `ldf`.
+"""
+function unwhiten(
+    model::DynamicPPL.Model, ldf::DynamicPPL.LogDensityFunction, whitened::AbstractVector
 )
-    rng = Random.Xoshiro(468)
-    means = map(1:2) do _
-        accs = DynamicPPL.OnlyAccsVarInfo(DynamicPPL.PriorDistributionAccumulator())
-        _, accs = DynamicPPL.init!!(
-            rng, model, accs, DynamicPPL.InitFromPrior(), DynamicPPL.UnlinkAll()
-        )
-        own_prior_means(ldf, DynamicPPL.get_priors(accs))
-    end
-    means[1] == means[2] || throw(
-        ArgumentError(
-            "ESS needs the mean of the joint prior over the variables it samples, which " *
-            "depend on one another here, and computing it means evaluating the model at " *
-            "that mean, where the model throws. Sample the variables another prior depends " *
-            "on in a separate component.",
-        ),
+    accs = DynamicPPL.OnlyAccsVarInfo(
+        DynamicPPL.LogLikelihoodAccumulator(), DynamicPPL.VectorParamAccumulator(ldf)
     )
-    return means[1]
+    # `InitFromWhitened` draws nothing, so any RNG will do.
+    _, accs = DynamicPPL.init!!(
+        Random.default_rng(),
+        model,
+        accs,
+        InitFromWhitened(whitened, ldf),
+        DynamicPPL.UnlinkAll(),
+    )
+    return DynamicPPL.getloglikelihood(accs), DynamicPPL.get_vector_params(accs)
 end
 
-function own_prior_means(
-    ldf::DynamicPPL.LogDensityFunction, priors::DynamicPPL.VarNamedTuple
+"""
+    whiten(ldf, priors, params)
+
+The whitened coordinates of `params`, given each variable's prior at those values.
+"""
+function whiten(
+    ldf::DynamicPPL.LogDensityFunction,
+    priors::DynamicPPL.VarNamedTuple,
+    params::AbstractVector{<:Real},
 )
-    means = fill(NaN, LogDensityProblems.dimension(ldf))
+    whitened = fill(NaN, LogDensityProblems.dimension(ldf))
     for (vn, dist) in pairs(priors)
         range = DynamicPPL.get_range_and_transform(ldf, vn).range
-        this_mean = mean(dist)
-        means[range] .= this_mean isa AbstractArray ? vec(this_mean) : this_mean
+        whitened[range] .= _whiten(dist, view(params, range))
     end
-    return means
+    if any(isnan, whitened)
+        error(
+            "Some whitened coordinates were not filled in. This is likely a bug in Turing.jl, please report it.",
+        )
+    end
+    return whitened
 end
 
-# Prior distribution of considered random variable
-struct ESSPrior{L<:DynamicPPL.LogDensityFunction,T<:AbstractVector{<:Real}}
-    ldf::L
-    means::T
+# Prior distribution of the whitened coordinates: a standard normal.
+struct ESSPrior{T<:AbstractVector{<:Real}}
+    # only used for its length and element type
+    whitened::T
 end
 
-# Ensure that the prior is a Gaussian distribution (checked in the first step)
 EllipticalSliceSampling.isgaussian(::Type{<:ESSPrior}) = true
 
 # Only define out-of-place sampling
 function Base.rand(rng::Random.AbstractRNG, p::ESSPrior)
-    return Base.rand(rng, p.ldf)
+    return randn(rng, eltype(p.whitened), length(p.whitened))
 end
 
-# Mean of prior distribution
-Distributions.mean(p::ESSPrior) = p.means
+Distributions.mean(p::ESSPrior) = zero(p.whitened)
 
 # Evaluate log-likelihood of proposals. We need this struct because
 # EllipticalSliceSampling.jl expects a callable struct / a function as its
-# likelihood.
-struct ESSLikelihood{L<:DynamicPPL.LogDensityFunction}
+# likelihood. It keeps the parameters of the last proposal, which is the one the sampler
+# accepts, to spare evaluating the model once more.
+struct ESSLikelihood{M<:DynamicPPL.Model,L<:DynamicPPL.LogDensityFunction,Z,P}
+    model::M
     ldf::L
-
-    # Force usage of `getloglikelihood` in inner constructor
-    function ESSLikelihood(ldf::DynamicPPL.LogDensityFunction)
-        logp_callable = DynamicPPL.get_logdensity_callable(ldf)
-        if logp_callable !== DynamicPPL.getloglikelihood
-            error(
-                "The log-density function passed to ESSLikelihood must use `getloglikelihood` as its log-density function, but found $(logp_callable). This is likely a bug in Turing.jl, please report it!",
-            )
-        end
-        return new{typeof(ldf)}(ldf)
-    end
+    last_whitened::Base.RefValue{Z}
+    last_params::Base.RefValue{P}
+end
+function ESSLikelihood(model::DynamicPPL.Model, state::TuringESSState)
+    return ESSLikelihood(
+        model, state.ldf, Ref(similar(state.whitened, 0)), Ref(state.params)
+    )
 end
 
-(ℓ::ESSLikelihood)(f::AbstractVector) = LogDensityProblems.logdensity(ℓ.ldf, f)
+function (ℓ::ESSLikelihood)(whitened::AbstractVector)
+    loglike, params = unwhiten(ℓ.model, ℓ.ldf, whitened)
+    # The sampler may update `whitened` in place for the next proposal.
+    ℓ.last_whitened[] = copy(whitened)
+    ℓ.last_params[] = params
+    return loglike
+end
 
 # Needed for method ambiguity resolution, even though this method is never going to be
 # called in practice. This just shuts Aqua up.
@@ -259,13 +281,15 @@ function gibbs_update_state!!(
     model::DynamicPPL.Model,
     global_vals::DynamicPPL.VarNamedTuple,
 )
-    # Another component can change the parameters of this block's conditional priors.
+    # Another component can change the parameters of this block's conditional priors, and so
+    # the whitened coordinates of the block's current values.
     new_ldf, new_params, accs = gibbs_recompute_ldf_and_params(
-        state.ldf, model, global_vals, (DynamicPPL.LogLikelihoodAccumulator(),)
+        state.ldf,
+        model,
+        global_vals,
+        (DynamicPPL.LogLikelihoodAccumulator(), DynamicPPL.PriorDistributionAccumulator()),
     )
     new_loglike = DynamicPPL.getloglikelihood(accs)
-    # `model` is conditioned on every variable outside this block, so only the block's own
-    # variables are set to their means.
-    new_means = prior_means(model, new_ldf)
-    return TuringESSState(new_ldf, new_params, new_loglike, new_means)
+    new_whitened = whiten(new_ldf, DynamicPPL.get_priors(accs), new_params)
+    return TuringESSState(new_ldf, new_params, new_whitened, new_loglike)
 end
