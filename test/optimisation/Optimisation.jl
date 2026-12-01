@@ -898,6 +898,7 @@ end
         model = demo_dirichlet()
         result = maximum_a_posteriori(model)
         @test result.params[@varname(x)] ≈ mode(Dirichlet(2 * ones(3))) atol = 0.2
+        @test_throws ArgumentError informationmatrix(result)
     end
 
     @testset "vector_names_and_params with LKJCholesky" begin
@@ -913,6 +914,7 @@ end
         nms, ps = vector_names_and_params(result)
         @test length(nms) == 6
         @test length(ps) == 6
+        @test_throws ArgumentError informationmatrix(result)
     end
 
     @testset "with :=" begin

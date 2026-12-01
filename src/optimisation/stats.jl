@@ -142,6 +142,8 @@ end
 
 Calculate the [Fisher information matrix](https://en.wikipedia.org/wiki/Fisher_information)
 for the mode result `m`. This is the negative Hessian of the log-probability at the mode.
+The unlinked parameters must be free to vary independently. For fits with `link=true`, an
+`ArgumentError` is thrown if linking changes the number of parameters.
 
 The Hessian is calculated using automatic differentiation with the specified `adtype`. By
 default this is `ADTypes.AutoForwardDiff()`, which computes the Hessian via nested
@@ -159,6 +161,13 @@ function StatsBase.informationmatrix(
     f = Base.Fix1(LogDensityProblems.logdensity, ldf)
     # Then get the vectorised parameters.
     _, x = vector_names_and_params(m)
+    if m.linked && LogDensityProblems.dimension(m.ldf) != length(x)
+        throw(
+            ArgumentError(
+                "Cannot compute the information matrix when linking changes the number of parameters.",
+            ),
+        )
+    end
 
     # We can include a check here to make sure that f(x) is in fact the log density at x.
     # This helps guard against potential bugs where `vector_names_and_params` returns a
