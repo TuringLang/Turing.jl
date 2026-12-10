@@ -448,4 +448,21 @@ end
     end
 end
 
+if isdefined(MCMCChains, :SamplingChains)
+    @testset "SamplingChains" begin
+        @model demo() = x ~ Normal()
+        model = demo()
+        chain_type = MCMCChains.SamplingChains
+        chain = sample(
+            Xoshiro(68), model, MH(), MCMCSerial(), 4, 2; chain_type, save_state=true
+        )
+        @test chain isa MCMCChains.SamplingChains
+        @test size(chain) == (4, 2)
+        @test all(!ismissing, chain.output.sampler_states)
+
+        walkers = sample(Xoshiro(68), model, Emcee(4), 5; chain_type)
+        @test size(walkers) == (5, 4)
+    end
+end
+
 end # module
