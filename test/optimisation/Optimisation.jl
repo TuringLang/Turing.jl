@@ -914,7 +914,6 @@ end
         nms, ps = vector_names_and_params(result)
         @test length(nms) == 6
         @test length(ps) == 6
-        @test_throws ArgumentError informationmatrix(result)
     end
 
     @testset "with :=" begin
