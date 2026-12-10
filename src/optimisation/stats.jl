@@ -1,4 +1,4 @@
-import Bijectors.VectorBijectors: optic_vec
+import Bijectors.VectorBijectors: linked_vec_length, optic_vec, vec_length
 
 """
     vector_names_and_params(m::ModeResult)
@@ -134,6 +134,17 @@ function StatsBase.coeftable(m::ModeResult; level::Real=0.95, numerrors_warnonly
     return StatsBase.CoefTable(cols, colnms, terms)
 end
 
+# A distribution that reaches a missing `linked_vec_length`, e.g. a user's own or a product
+# containing one, has no known linked length, so its unlinked parameters are treated as free.
+function changes_length_when_linked(dist)
+    return try
+        linked_vec_length(dist) != vec_length(dist)
+    catch e
+        e isa MethodError && e.f === linked_vec_length || rethrow()
+        false
+    end
+end
+
 """
     StatsBase.informationmatrix(
         m::ModeResult;
@@ -143,8 +154,8 @@ end
 Calculate the [Fisher information matrix](https://en.wikipedia.org/wiki/Fisher_information)
 for the mode result `m`. This is the negative Hessian of the log-probability at the mode.
 The unlinked entries must be free to vary independently, unlike the entries of a
-`Dirichlet` simplex. For a fit with `link=true`, an `ArgumentError` is thrown if linking
-changes the number of parameters.
+`Dirichlet` simplex. An `ArgumentError` is thrown if linking changes the number of
+parameters.
 
 The Hessian is calculated using automatic differentiation with the specified `adtype`. By
 default this is `ADTypes.AutoForwardDiff()`, which computes the Hessian via nested
@@ -162,7 +173,14 @@ function StatsBase.informationmatrix(
     f = Base.Fix1(LogDensityProblems.logdensity, ldf)
     # Then get the vectorised parameters.
     _, x = vector_names_and_params(m)
-    if m.linked && LogDensityProblems.dimension(m.ldf) != length(x)
+    _, accs = DynamicPPL.init!!(
+        model,
+        DynamicPPL.OnlyAccsVarInfo(DynamicPPL.PriorDistributionAccumulator()),
+        InitFromParams(m.params),
+        DynamicPPL.UnlinkAll(),
+    )
+    if m.linked && LogDensityProblems.dimension(m.ldf) != length(x) ||
+        any(changes_length_when_linked, values(DynamicPPL.get_priors(accs)))
         throw(
             ArgumentError(
                 "Cannot compute the information matrix: linking changes the number of parameters, so the unlinked entries cannot be treated as independent (e.g. a `Dirichlet` simplex).",

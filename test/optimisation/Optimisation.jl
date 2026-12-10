@@ -899,6 +899,23 @@ end
         result = maximum_a_posteriori(model)
         @test result.params[@varname(x)] ≈ mode(Dirichlet(2 * ones(3))) atol = 0.2
         @test_throws ArgumentError informationmatrix(result)
+        result = maximum_a_posteriori(model; link=false)
+        @test_throws ArgumentError informationmatrix(result)
+    end
+
+    @testset "informationmatrix with a distribution that defines no linking" begin
+        struct NoLinkMv <: ContinuousMultivariateDistribution end
+        Base.length(::NoLinkMv) = 2
+        Distributions._logpdf(::NoLinkMv, x::AbstractVector{<:Real}) = -sum(abs2, x) / 2
+        function Distributions._rand!(
+            rng::Random.AbstractRNG, ::NoLinkMv, x::AbstractVector{<:Real}
+        )
+            return Random.randn!(rng, x)
+        end
+        # `product_distribution` reaches the missing `linked_vec_length` for `NoLinkMv`.
+        @model demo_nolink() = x ~ product_distribution([NoLinkMv(), NoLinkMv()])
+        result = maximum_a_posteriori(demo_nolink(); link=false)
+        @test informationmatrix(result) ≈ I
     end
 
     @testset "vector_names_and_params with LKJCholesky" begin
