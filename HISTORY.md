@@ -1,5 +1,6 @@
 # 0.49.1 (unreleased)
 
+  - `informationmatrix`, `vcov`, `stderror` and `coeftable` now throw an `ArgumentError` when linking changes the number of parameters, as with `Dirichlet`, `LKJCholesky` and `InverseWishart`. These calls could previously return incorrect results or throw a linear algebra error ([#2930](https://github.com/TuringLang/Turing.jl/pull/2930)).
   - `MH(cov_matrix)` no longer checks gradients at initialization, and gradient-free external samplers can use `adtype=ADTypes.NoAutoDiff()` ([#2920](https://github.com/TuringLang/Turing.jl/pull/2920)).
   - `MH(cov_matrix)` rejects discrete variables, and `Gibbs` checks each component's support for discrete variables ([#2921](https://github.com/TuringLang/Turing.jl/pull/2921)).
   - `loglikelihood` of a MAP result now returns the log likelihood at the fitted parameters. It previously returned the log joint ([#2926](https://github.com/TuringLang/Turing.jl/pull/2926)).
