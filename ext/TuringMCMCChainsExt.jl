@@ -7,24 +7,24 @@ using MCMCChains: MCMCChains
 
 import Turing.Inference: bundle_smc_samples, post_sample_hook
 
-if isdefined(MCMCChains, :SamplingChains)
+if isdefined(MCMCChains, :SamplingOutputChains)
     function AbstractMCMC.bundle_samples(
         samples,
         model::DynamicPPL.Model,
         sampler::AbstractMCMC.AbstractSampler,
         state,
-        ::Type{MCMCChains.SamplingChains};
+        ::Type{MCMCChains.SamplingOutputChains};
         kwargs...,
     )
         draws = sampler isa Emcee ? permutedims(stack(samples)) : samples
         output = AbstractMCMC.bundle_samples(
             draws, model, sampler, state, AbstractMCMC.SamplingOutput; kwargs...
         )
-        return MCMCChains.SamplingChains(output)
+        return MCMCChains.SamplingOutputChains(output)
     end
 
     function post_sample_hook(
-        chain::MCMCChains.SamplingChains,
+        chain::MCMCChains.SamplingOutputChains,
         ::Union{HMC,NUTS,HMCDA};
         verbose::Bool=true,
         kwargs...,

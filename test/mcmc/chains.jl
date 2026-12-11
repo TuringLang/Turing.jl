@@ -448,15 +448,15 @@ end
     end
 end
 
-if isdefined(MCMCChains, :SamplingChains)
-    @testset "SamplingChains" begin
+if isdefined(MCMCChains, :SamplingOutputChains)
+    @testset "SamplingOutputChains" begin
         @model demo() = x ~ Normal()
         model = demo()
-        chain_type = MCMCChains.SamplingChains
+        chain_type = MCMCChains.SamplingOutputChains
         chain = sample(
             Xoshiro(68), model, MH(), MCMCSerial(), 4, 2; chain_type, save_state=true
         )
-        @test chain isa MCMCChains.SamplingChains
+        @test chain isa MCMCChains.SamplingOutputChains
         @test size(chain) == (4, 2)
         @test all(!ismissing, chain.output.sampler_states)
 
