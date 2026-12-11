@@ -7,6 +7,35 @@ using MCMCChains: MCMCChains
 
 import Turing.Inference: bundle_smc_samples, post_sample_hook
 
+if isdefined(MCMCChains, :SamplingOutputChains)
+    function AbstractMCMC.bundle_samples(
+        samples,
+        model::DynamicPPL.Model,
+        sampler::AbstractMCMC.AbstractSampler,
+        state,
+        ::Type{MCMCChains.SamplingOutputChains};
+        kwargs...,
+    )
+        draws = sampler isa Emcee ? permutedims(stack(samples)) : samples
+        output = AbstractMCMC.bundle_samples(
+            draws, model, sampler, state, AbstractMCMC.SamplingOutput; kwargs...
+        )
+        return MCMCChains.SamplingOutputChains(output)
+    end
+
+    function post_sample_hook(
+        chain::MCMCChains.SamplingOutputChains,
+        ::Union{HMC,NUTS,HMCDA};
+        verbose::Bool=true,
+        kwargs...,
+    )
+        n_divergent = count(
+            draw -> get(draw.stats, :numerical_error, false) === true, chain.output.samples
+        )
+        return warn_divergences(n_divergent, verbose)
+    end
+end
+
 """
     loadstate(chain::MCMCChains.Chains)
 
@@ -75,6 +104,10 @@ function post_sample_hook(
     chain::MCMCChains.Chains, ::Union{HMC,NUTS,HMCDA}; verbose::Bool=true, kwargs...
 )
     n_divergent = round(Int, sum(skipmissing(vec(chain[:numerical_error]))))
+    return warn_divergences(n_divergent, verbose)
+end
+
+function warn_divergences(n_divergent, verbose)
     if verbose && n_divergent > 0
         @warn "There were $n_divergent divergent transitions. Consider reparameterising your model or using a smaller step size. For adaptive samplers such as NUTS and HMCDA, consider increasing `target_accept`."
     end
