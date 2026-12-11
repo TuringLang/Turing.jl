@@ -134,14 +134,14 @@ function StatsBase.coeftable(m::ModeResult; level::Real=0.95, numerrors_warnonly
     return StatsBase.CoefTable(cols, colnms, terms)
 end
 
-# A distribution that reaches a missing `linked_vec_length`, e.g. a user's own or a product
-# containing one, has no known linked length, so its unlinked parameters are treated as free.
+# `nothing` if `linked_vec_length` has no method for `dist` or a distribution inside it, e.g.
+# a user's own or a product containing one.
 function changes_length_when_linked(dist)
     return try
         linked_vec_length(dist) != vec_length(dist)
     catch e
         e isa MethodError && e.f === linked_vec_length || rethrow()
-        false
+        nothing
     end
 end
 
@@ -173,14 +173,23 @@ function StatsBase.informationmatrix(
     f = Base.Fix1(LogDensityProblems.logdensity, ldf)
     # Then get the vectorised parameters.
     _, x = vector_names_and_params(m)
-    _, accs = DynamicPPL.init!!(
-        model,
-        DynamicPPL.OnlyAccsVarInfo(DynamicPPL.PriorDistributionAccumulator()),
-        InitFromParams(m.params),
-        DynamicPPL.UnlinkAll(),
-    )
-    if m.linked && LogDensityProblems.dimension(m.ldf) != length(x) ||
-        any(changes_length_when_linked, values(DynamicPPL.get_priors(accs)))
+    tied = m.linked && LogDensityProblems.dimension(m.ldf) != length(x)
+    if !m.linked
+        _, accs = DynamicPPL.init!!(
+            model,
+            DynamicPPL.OnlyAccsVarInfo(DynamicPPL.PriorDistributionAccumulator()),
+            InitFromParams(m.params),
+            DynamicPPL.UnlinkAll(),
+        )
+        priors = DynamicPPL.get_priors(accs)
+        changes = map(changes_length_when_linked, values(priors))
+        unknown = [vn for (vn, c) in zip(keys(priors), changes) if c === nothing]
+        tied = any(isequal(true), changes)
+        tied ||
+            isempty(unknown) ||
+            @warn "The information matrix is wrong if the entries of $(join(unknown, ", ")) are not free to vary independently (e.g. a `Dirichlet` simplex). This cannot be checked: `Bijectors.VectorBijectors.linked_vec_length` has no method for their distribution or one of its components. Define it to check."
+    end
+    if tied
         throw(
             ArgumentError(
                 "Cannot compute the information matrix: linking changes the number of parameters, so the unlinked entries cannot be treated as independent (e.g. a `Dirichlet` simplex).",
