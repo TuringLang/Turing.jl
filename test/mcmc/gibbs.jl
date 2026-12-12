@@ -832,6 +832,70 @@ end
             @test !occursin("links to a different width", sprint(showerror, err))
         end
 
+        # The order the block's tilde statements run in is not part of its layout, so an
+        # adapting `NUTS`, which refuses a reshaped block, samples a block whose tildes `b`
+        # reorders. The layouts are compared position by position first, and a reordering
+        # is what falls through to looking each key up.
+        @model function reordered()
+            b ~ Bernoulli(0.5)
+            x = Vector{Float64}(undef, 2)
+            if b
+                x[1] ~ Normal(1, 1)
+                x[2] ~ Normal(-1, 1)
+            else
+                x[2] ~ Normal(-1, 1)
+                x[1] ~ Normal(1, 1)
+            end
+        end
+        chn = sample(
+            StableRNG(42),
+            reordered(),
+            Gibbs(@varname(b) => MH(), @varname(x) => NUTS()),
+            2000;
+            discard_initial=500,
+            progress=false,
+        )
+        @test mean(chn[@varname(x[1])]) ≈ 1 atol = 0.15
+        @test mean(chn[@varname(x[2])]) ≈ -1 atol = 0.15
+
+        # Each path of `block_reshaped`, on hand-built fingerprints. The last one cannot be
+        # reached from a model: with the leaves unchanged, a key that only `before` holds means
+        # two of its tildes wrote the same leaves.
+        @testset "block_reshaped" begin
+            reshaped = Turing.Inference.block_reshaped
+            x, x1, x2 = @varname(x), @varname(x[1]), @varname(x[2])
+            both = Set([x1, x2])
+            fingerprint(layout...; leaves=both) = (leaves=leaves, layout=collect(layout))
+            scalar = (Normal(), 0.0)
+            in_order = fingerprint(x1 => scalar, x2 => scalar)
+
+            @test reshaped(in_order, in_order, true) === nothing
+            # Out of order, so each key is looked up rather than matched by position.
+            @test reshaped(in_order, fingerprint(x2 => scalar, x1 => scalar), true) ===
+                nothing
+
+            joint = fingerprint(x => (MvNormal(zeros(2), LinearAlgebra.I), zeros(2)))
+            r = reshaped(joint, in_order, true)
+            @test (r.variable, r.change) == (x1, Turing.Inference._BLOCK_REKEYED)
+            r = reshaped(in_order, joint, true)
+            @test (r.variable, r.change) == (x, Turing.Inference._BLOCK_REKEYED)
+            r = reshaped(
+                fingerprint(x1 => scalar, x2 => scalar, x => scalar), in_order, true
+            )
+            @test (r.variable, r.change) == (x, Turing.Inference._BLOCK_REKEYED)
+
+            # Same key and size, different linked width.
+            simplex = fingerprint(x => (Dirichlet(2, 1.0), [0.5, 0.5]))
+            @test reshaped(simplex, joint, false) === nothing
+            r = reshaped(simplex, joint, true)
+            @test (r.variable, r.change) == (x, Turing.Inference._BLOCK_RESPECIFIED)
+
+            r = reshaped(fingerprint(x1 => scalar; leaves=Set([x1])), in_order, true)
+            @test (r.variable, r.change) == (x2, Turing.Inference._BLOCK_JOINED)
+            r = reshaped(in_order, fingerprint(x1 => scalar; leaves=Set([x1])), true)
+            @test (r.variable, r.change) == (x2, Turing.Inference._BLOCK_LEFT)
+        end
+
         # `externalsampler` answers from the wrapper's own space, not the sampler inside: with
         # `unconstrained=false` the wrapper works in unlinked space, so its block must not be
         # compared in linked space it never uses.
