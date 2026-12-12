@@ -129,6 +129,70 @@ using Turing
         @test mean(chn1[@varname(x)]) ≈ mean(zdist) atol = 0.05
         @test mean(chn1[@varname(y)]) ≈ mean(ydist) atol = 0.1
     end
+
+    # Centring the ellipse on each variable's prior mean at the initial values centred `x` on
+    # the initial `m` rather than on the joint prior mean, and the chain then converged to the
+    # wrong posterior.
+    @testset "Prior depending on another ESS variable" begin
+        @model function dependent(y)
+            z ~ Normal()
+            m ~ Normal()
+            x ~ Normal(m, 1)
+            return y ~ Normal(x, 1)
+        end
+        y = 1.5
+        # `m`, `x` and `y` are jointly Gaussian, so these are the exact posterior means.
+        m_mean, x_mean = y / 3, 2y / 3
+        initial_params = InitFromParams((z=0.0, m=3.0, x=3.0))
+
+        for spl in (ESS(), Gibbs(@varname(z) => MH(), (@varname(m), @varname(x)) => ESS()))
+            chn = sample(StableRNG(468), dependent(y), spl, 10_000; initial_params)
+            @test mean(chn[@varname(m)]) ≈ m_mean atol = 0.05
+            @test mean(chn[@varname(x)]) ≈ x_mean atol = 0.05
+        end
+
+        # Nothing is evaluated at a fixed point such as the prior mean, so a branch on a null
+        # set does not change the result: this has the same law as `dependent`.
+        @model function null_set_branch(y)
+            m ~ Normal()
+            x ~ Normal(iszero(m) ? 10.0 : m, 1)
+            return y ~ Normal(x, 1)
+        end
+        chn = sample(
+            StableRNG(468),
+            null_set_branch(y),
+            ESS(),
+            10_000;
+            initial_params=InitFromParams((m=3.0, x=3.0)),
+        )
+        @test mean(chn[@varname(m)]) ≈ m_mean atol = 0.05
+        @test mean(chn[@varname(x)]) ≈ x_mean atol = 0.05
+
+        # The mean of a prior need not be affine in the variables it depends on.
+        @model function nonaffine(y)
+            m ~ Normal()
+            x ~ Normal(m^2, 1)
+            return y ~ Normal(x, 1)
+        end
+        # `y | m ~ Normal(m^2, sqrt(2))`, so the posterior of `m` is known up to a constant,
+        # and `E[x | m, y] = (m^2 + y) / 2`.
+        grid = range(-6, 6; length=20_001)
+        w = @. exp(-grid^2 / 2 - (y - grid^2)^2 / 4)
+        w ./= sum(w)
+        chn = sample(StableRNG(468), nonaffine(y), ESS(), 10_000)
+        @test mean(chn[@varname(m)]) ≈ 0 atol = 0.05
+        @test mean(chn[@varname(x)]) ≈ sum(w .* (grid .^ 2 .+ y) ./ 2) atol = 0.05
+
+        # The likelihood is only evaluated at proposals, never at a point such as `x = 0`
+        # where `Beta(abs(x), 1)` throws.
+        @model function dependent_beta(y)
+            m ~ Normal()
+            x ~ Normal(m, 1)
+            return y ~ Beta(abs(x), 1)
+        end
+        chn = sample(StableRNG(468), dependent_beta(0.3), ESS(), 1_000)
+        @test all(isfinite, chn[@varname(x)])
+    end
 end
 
 end

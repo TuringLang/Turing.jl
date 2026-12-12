@@ -4,6 +4,7 @@
   - `MH(cov_matrix)` rejects discrete variables, and `Gibbs` checks each component's support for discrete variables ([#2921](https://github.com/TuringLang/Turing.jl/pull/2921)).
   - `externalsampler(DynamicHMC.NUTS(...))` passes its configuration (`max_depth`, `min_Δ`, `turn_statistic_configuration`) to warmup and the first draw, which previously used `DynamicHMC.NUTS()` defaults ([#2922](https://github.com/TuringLang/Turing.jl/pull/2922)).
   - `loglikelihood` of a MAP result now returns the log likelihood at the fitted parameters. It previously returned the log joint ([#2926](https://github.com/TuringLang/Turing.jl/pull/2926)).
+  - `ESS` no longer biases the chain when the prior of a variable it samples depends on another variable in the same block ([#2906](https://github.com/TuringLang/Turing.jl/pull/2906)).
 
 # 0.49.0
 
