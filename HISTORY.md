@@ -1,5 +1,7 @@
 # 0.49.1 (unreleased)
 
+  - Added manually triggered pre-release joint-distribution correctness checks for MH, HMC, and Gibbs.
+
   - `MH(cov_matrix)` no longer checks gradients at initialization, and gradient-free external samplers can use `adtype=ADTypes.NoAutoDiff()` ([#2920](https://github.com/TuringLang/Turing.jl/pull/2920)).
   - `MH(cov_matrix)` rejects discrete variables, and `Gibbs` checks each component's support for discrete variables ([#2921](https://github.com/TuringLang/Turing.jl/pull/2921)).
   - `externalsampler(DynamicHMC.NUTS(...))` passes its configuration (`max_depth`, `min_Δ`, `turn_statistic_configuration`) to warmup and the first draw, which previously used `DynamicHMC.NUTS()` defaults ([#2922](https://github.com/TuringLang/Turing.jl/pull/2922)).

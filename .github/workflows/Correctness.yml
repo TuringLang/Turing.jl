@@ -1,0 +1,23 @@
+name: MCMC correctness
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  correctness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: '1'
+      - name: Instantiate correctness environment
+        working-directory: test/integration/correctness
+        run: julia --project --color=yes -e 'using Pkg; Pkg.instantiate()'
+      - name: Check posterior kernels against joint draws
+        working-directory: test/integration/correctness
+        run: julia --project --color=yes main.jl
