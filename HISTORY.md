@@ -1,4 +1,4 @@
-# 0.49.1 (unreleased)
+# 0.49.1
 
   - `informationmatrix`, `vcov`, `stderror` and `coeftable` now throw an `ArgumentError` when linking changes the number of parameters, as with `Dirichlet`, `LKJCholesky` and `InverseWishart`. These calls could previously return incorrect results or throw a linear algebra error ([#2930](https://github.com/TuringLang/Turing.jl/pull/2930)).
   - `MH(cov_matrix)` no longer checks gradients at initialization, and gradient-free external samplers can use `adtype=ADTypes.NoAutoDiff()` ([#2920](https://github.com/TuringLang/Turing.jl/pull/2920)).
