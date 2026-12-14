@@ -1,8 +1,13 @@
-# 0.49.1 (unreleased)
+# Unreleased
 
-  - `sample` supports `chain_type=MCMCChains.SamplingOutputChains` to keep structured draws for model evaluation.
+  - `sample` supports `chain_type=MCMCChains.SamplingOutputChains` to keep structured draws for model evaluation ([#2931](https://github.com/TuringLang/Turing.jl/pull/2931)).
+
+# 0.49.1
+
+  - `informationmatrix`, `vcov`, `stderror` and `coeftable` now throw an `ArgumentError` when linking changes the number of parameters, as with `Dirichlet`, `LKJCholesky` and `InverseWishart`. These calls could previously return incorrect results or throw a linear algebra error ([#2930](https://github.com/TuringLang/Turing.jl/pull/2930)).
   - `MH(cov_matrix)` no longer checks gradients at initialization, and gradient-free external samplers can use `adtype=ADTypes.NoAutoDiff()` ([#2920](https://github.com/TuringLang/Turing.jl/pull/2920)).
   - `MH(cov_matrix)` rejects discrete variables, and `Gibbs` checks each component's support for discrete variables ([#2921](https://github.com/TuringLang/Turing.jl/pull/2921)).
+  - `externalsampler(DynamicHMC.NUTS(...))` passes its configuration (`max_depth`, `min_Δ`, `turn_statistic_configuration`) to warmup and the first draw, which previously used `DynamicHMC.NUTS()` defaults ([#2922](https://github.com/TuringLang/Turing.jl/pull/2922)).
   - `loglikelihood` of a MAP result now returns the log likelihood at the fitted parameters. It previously returned the log joint ([#2926](https://github.com/TuringLang/Turing.jl/pull/2926)).
 
 # 0.49.0
