@@ -243,6 +243,9 @@ end
         @test_logs min_level = Logging.Warn match_mode = :any (:warn, warn_message) sample(
             f(), spl, MCMCThreads(), 1000, 2
         )
+        @test_logs min_level = Logging.Warn match_mode = :any (:warn, warn_message) sample(
+            f(), spl, 1000; chain_type=AbstractMCMC.SamplingOutput
+        )
     end
 end
 

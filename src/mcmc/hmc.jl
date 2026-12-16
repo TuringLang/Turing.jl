@@ -143,7 +143,7 @@ function AbstractMCMC.sample(
             _discard_initial = discard_initial
         end
 
-        chn = AbstractMCMC.mcmcsample(
+        chn = mcmcsample_and_bundle(
             rng,
             model,
             sampler,
@@ -160,7 +160,7 @@ function AbstractMCMC.sample(
         post_sample_hook(chn, sampler; verbose)
         return chn
     else
-        chn = AbstractMCMC.mcmcsample(
+        chn = mcmcsample_and_bundle(
             rng,
             model,
             sampler,
@@ -511,6 +511,16 @@ function post_sample_hook(
     n_divergent = round(
         Int, sum(skipmissing(vec(chain[FlexiChains.Extra(:numerical_error)])))
     )
+    if verbose && n_divergent > 0
+        @warn "There were $n_divergent divergent transitions. Consider reparameterising your model or using a smaller step size. For adaptive samplers such as NUTS and HMCDA, consider increasing `target_accept`."
+    end
+    return nothing
+end
+
+function post_sample_hook(
+    chain::SamplingOutput, ::Union{HMC,NUTS,HMCDA}; verbose::Bool=true, kwargs...
+)
+    n_divergent = count(draw -> get(draw.stats, :numerical_error, false), chain.samples)
     if verbose && n_divergent > 0
         @warn "There were $n_divergent divergent transitions. Consider reparameterising your model or using a smaller step size. For adaptive samplers such as NUTS and HMCDA, consider increasing `target_accept`."
     end
