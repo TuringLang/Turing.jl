@@ -1,0 +1,17 @@
+name: Register
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Commit to register (default: tip of the selected branch)"
+        required: false
+permissions:
+  contents: write
+jobs:
+  register:
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh api "repos/$GITHUB_REPOSITORY/commits/${SHA:-$GITHUB_SHA}/comments" -f body='@JuliaRegistrator register'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ inputs.sha }}
