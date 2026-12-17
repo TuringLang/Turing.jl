@@ -1,6 +1,6 @@
 # 0.49.2 (unreleased)
 
-  - Convergence sampling, `sample(model, sampler, isdone)`, now goes through Turing's `sample` as an integer count does: it returns the default chain type, supplies default `initial_params` and checks the model. `NUTS` and `HMCDA` require `n_adapts` or `nadapts` there, and adapt for that many steps instead of not at all ([#2938](https://github.com/TuringLang/Turing.jl/pull/2938)).
+  - Convergence sampling, `sample(model, sampler, isdone)`, now goes through Turing's `sample` as an integer count does: it returns the default chain type, supplies default `initial_params` and checks the model. A `NUTS` or `HMCDA` run there that does not resume from `initial_state` needs `n_adapts` or `nadapts`, and discards the adaptation draws unless `discard_adapt=false`; before, it ignored the constructor's `n_adapts` and kept every draw. With `chain_type=AbstractMCMC.SamplingOutput`, `Emcee` returns one column per walker rather than one column of walker vectors ([#2938](https://github.com/TuringLang/Turing.jl/pull/2938)).
 
 # 0.49.1
 

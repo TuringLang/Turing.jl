@@ -133,8 +133,15 @@ function mcmcsample_and_bundle(rng, model, spl, N; chain_type, callback=nothing,
         callback === nothing || callback(rng, model, spl, sample, state, i; kwargs...)
         return nothing
     end
+    direct = chain_type <: SamplingOutput
     output = AbstractMCMC.mcmcsample(
-        rng, model, spl, N; kwargs..., callback=capture, chain_type=SamplingOutput
+        rng,
+        model,
+        spl,
+        N;
+        kwargs...,
+        callback=direct ? callback : capture,
+        chain_type=direct ? chain_type : SamplingOutput,
     )
     # `_bundle_samples` returns a container that is not a vector or matrix unchanged.
     output isa SamplingOutput || throw(
@@ -142,6 +149,7 @@ function mcmcsample_and_bundle(rng, model, spl, N; chain_type, callback=nothing,
             "Turing's `sample` needs `AbstractMCMC.samples` to return a vector or matrix",
         ),
     )
+    direct && return output
     state, bundle_kwargs = final[]
     function bundle(samples, column)
         return AbstractMCMC.bundle_samples(
