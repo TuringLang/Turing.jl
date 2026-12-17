@@ -2,7 +2,7 @@ module TuringMCMCChainsExt
 
 using Turing
 using Turing: AbstractMCMC, DynamicPPL
-using Turing.Inference: HMC, NUTS, HMCDA, Emcee, EmceeState, SMC, _get_n_walkers
+using Turing.Inference: HMC, NUTS, HMCDA, SMC
 using MCMCChains: MCMCChains
 
 import Turing.Inference: bundle_smc_samples, post_sample_hook
@@ -24,24 +24,6 @@ function Turing.Inference.loadstate(chain::MCMCChains.Chains)
         )
     end
     return chain.info[:samplerstate]
-end
-
-function AbstractMCMC.bundle_samples(
-    samples::Vector{<:Vector},
-    model::DynamicPPL.Model,
-    spl::Emcee,
-    state::EmceeState,
-    ::Type{MCMCChains.Chains};
-    kwargs...,
-)
-    n_walkers = _get_n_walkers(spl)
-    chains = map(1:n_walkers) do i
-        this_walker_samples = [s[i] for s in samples]
-        AbstractMCMC.bundle_samples(
-            this_walker_samples, model, spl, state, MCMCChains.Chains; kwargs...
-        )
-    end
-    return AbstractMCMC.chainscat(chains...)
 end
 
 function bundle_smc_samples(
