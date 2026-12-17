@@ -1,10 +1,10 @@
 module TuringMCMCChainsExt
 
 using Turing: AbstractMCMC, DynamicPPL
-using Turing.Inference: AbstractPPL, HMC, NUTS, HMCDA, SMC
+using Turing.Inference: AbstractPPL, SMC
 using MCMCChains: MCMCChains
 
-import Turing.Inference: bundle_output, post_sample_hook
+import Turing.Inference: bundle_output
 
 # TODO: remove this extension once DynamicPPL's `bundle_samples` for `MCMCChains.Chains`
 # splits array-valued statistics without colliding with parameter names.
@@ -32,21 +32,6 @@ function bundle_output(
         chain_type;
         kwargs...,
     )
-end
-
-"""
-    post_sample_hook(chain::MCMCChains.Chains, sampler::Union{HMC,NUTS,HMCDA}; kwargs...)
-
-Emit a warning message if there are divergent transitions in the chain.
-"""
-function post_sample_hook(
-    chain::MCMCChains.Chains, ::Union{HMC,NUTS,HMCDA}; verbose::Bool=true, kwargs...
-)
-    n_divergent = round(Int, sum(skipmissing(vec(chain[:numerical_error]))))
-    if verbose && n_divergent > 0
-        @warn "There were $n_divergent divergent transitions. Consider reparameterising your model or using a smaller step size. For adaptive samplers such as NUTS and HMCDA, consider increasing `target_accept`."
-    end
-    return nothing
 end
 
 end

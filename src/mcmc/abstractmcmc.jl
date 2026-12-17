@@ -124,6 +124,9 @@ arguments may be passed here.
 """
 post_sample_hook(chain, ::AbstractSampler; kwargs...) = nothing
 
+# A second `post_sample_hook` call would invoke user hooks typed on `Any` twice.
+warn_divergences(output, ::AbstractSampler; verbose) = nothing
+
 # A bundler takes the final state, which `SamplingOutput` keeps only under `save_state=true`;
 # the last callback gets it with the bundler's keywords.
 function mcmcsample_and_bundle(rng, model, spl, N; chain_type, callback=nothing, kwargs...)
@@ -149,6 +152,7 @@ function mcmcsample_and_bundle(rng, model, spl, N; chain_type, callback=nothing,
             "Turing's `sample` needs `AbstractMCMC.samples` to return a vector or matrix",
         ),
     )
+    warn_divergences(output, spl; verbose=kwargs[:verbose])
     direct && return output
     state, bundle_kwargs = final[]
     return bundle_output(output, model, spl, state, chain_type; bundle_kwargs...)
