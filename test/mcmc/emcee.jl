@@ -67,6 +67,9 @@ using Turing
             @test output isa chain_type
             @test size(output) == (5, 4)
         end
+        # A convergence criterion in place of `N` must also give one chain per walker.
+        isdone(rng, model, spl, samples, state, i; kwargs...) = i > 5
+        @test size(sample(StableRNG(7), gdemo_default, Emcee(4), isdone)) == (5, 4)
     end
 
     @testset "model whose dimension depends on its own draws" begin

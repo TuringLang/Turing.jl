@@ -1,3 +1,7 @@
+# 0.49.2 (unreleased)
+
+  - Convergence sampling, `sample(model, sampler, isdone)`, now goes through Turing's `sample` as an integer count does: it returns the default chain type, supplies default `initial_params` and checks the model. `NUTS` and `HMCDA` require `n_adapts` or `nadapts` there, and adapt for that many steps instead of not at all ([#2938](https://github.com/TuringLang/Turing.jl/pull/2938)).
+
 # 0.49.1
 
   - `informationmatrix`, `vcov`, `stderror` and `coeftable` now throw an `ArgumentError` when linking changes the number of parameters, as with `Dirichlet`, `LKJCholesky` and `InverseWishart`. These calls could previously return incorrect results or throw a linear algebra error ([#2930](https://github.com/TuringLang/Turing.jl/pull/2930)).

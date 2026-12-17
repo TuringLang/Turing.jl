@@ -170,16 +170,16 @@ end
 #########################################
 
 function AbstractMCMC.sample(
-    model::DynamicPPL.Model, spl::AbstractSampler, N::Integer; kwargs...
+    model::DynamicPPL.Model, spl::AbstractSampler, N_or_isdone; kwargs...
 )
-    return AbstractMCMC.sample(Random.default_rng(), model, spl, N; kwargs...)
+    return AbstractMCMC.sample(Random.default_rng(), model, spl, N_or_isdone; kwargs...)
 end
 
 function AbstractMCMC.sample(
     rng::AbstractRNG,
     model::DynamicPPL.Model,
     spl::AbstractSampler,
-    N::Integer;
+    N_or_isdone;
     initial_params=init_strategy(spl),
     check_model::Bool=true,
     chain_type=DEFAULT_CHAIN_TYPE,
@@ -191,7 +191,7 @@ function AbstractMCMC.sample(
         rng,
         model,
         spl,
-        N;
+        N_or_isdone;
         initial_params=Turing._convert_initial_params(initial_params),
         chain_type,
         verbose,

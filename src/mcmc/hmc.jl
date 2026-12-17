@@ -86,15 +86,17 @@ end
 Turing.Inference.init_strategy(::Hamiltonian) = DynamicPPL.InitFromUniform()
 
 """
-    sample([rng,] model, sampler::Union{NUTS,HMCDA}, N; kwargs...)
+    sample([rng,] model, sampler::Union{NUTS,HMCDA}, N_or_isdone; kwargs...)
 
-Draw `N` samples from `model` using [`NUTS`](@ref) or [`HMCDA`](@ref).
+Draw `N` samples from `model` using [`NUTS`](@ref) or [`HMCDA`](@ref), or sample until
+`isdone` returns `true`.
 For these samplers, `nadapts` controls adaptation rather than `num_warmup`.
 
 # Keyword Arguments
 
 - `nadapts=sampler.n_adapts`: Maximum number of adaptation steps. `-1`, which constructors
-    set when not given `n_adapts`, selects `min(1000, N ÷ 2)`. `0` disables adaptation.
+    set when not given `n_adapts`, selects `min(1000, N ÷ 2)`, or throws with `isdone`.
+    `0` disables adaptation.
     `NUTS(0, δ)` and `HMCDA(0, δ, λ)` never adapt, regardless of `nadapts`.
 - `discard_adapt=true`: Whether to discard the first `nadapts` samples.
 - `discard_initial=discard_adapt ? nadapts : 0`: Number of initial samples to discard, drawn
@@ -109,7 +111,7 @@ function AbstractMCMC.sample(
     rng::AbstractRNG,
     model::DynamicPPL.Model,
     sampler::AdaptiveHamiltonian,
-    N::Integer;
+    N_or_isdone;
     check_model=true,
     chain_type=DEFAULT_CHAIN_TYPE,
     initial_params=Turing.Inference.init_strategy(sampler),
@@ -131,7 +133,12 @@ function AbstractMCMC.sample(
         # constructor like `NUTS()` or `NUTS(0.65)`,
         # and we should set a default for them.
         if nadapts == -1
-            _nadapts = min(1000, N ÷ 2)
+            N_or_isdone isa Integer || throw(
+                ArgumentError(
+                    "without an integer number of samples, $(nameof(typeof(sampler))) needs `nadapts` or the constructor's `n_adapts`",
+                ),
+            )
+            _nadapts = min(1000, N_or_isdone ÷ 2)
         else
             _nadapts = nadapts
         end
@@ -147,7 +154,7 @@ function AbstractMCMC.sample(
             rng,
             model,
             sampler,
-            N;
+            N_or_isdone;
             chain_type=chain_type,
             initial_state=initial_state,
             progress=progress,
@@ -164,7 +171,7 @@ function AbstractMCMC.sample(
             rng,
             model,
             sampler,
-            N;
+            N_or_isdone;
             chain_type=chain_type,
             initial_state=initial_state,
             progress=progress,
