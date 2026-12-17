@@ -151,6 +151,10 @@ function mcmcsample_and_bundle(rng, model, spl, N; chain_type, callback=nothing,
     )
     direct && return output
     state, bundle_kwargs = final[]
+    return bundle_output(output, model, spl, state, chain_type; bundle_kwargs...)
+end
+
+function bundle_output(output::SamplingOutput, model, spl, state, chain_type; kwargs...)
     function bundle(samples, column)
         return AbstractMCMC.bundle_samples(
             samples,
@@ -161,7 +165,7 @@ function mcmcsample_and_bundle(rng, model, spl, N; chain_type, callback=nothing,
             stats=output.sampling_stats[column],
             discard_initial=first(output.iterations) - 1,
             thinning=Base.step(output.iterations),
-            bundle_kwargs...,
+            kwargs...,
         )
     end
     size(output, 2) == 1 && return bundle(vec(output.samples), 1)

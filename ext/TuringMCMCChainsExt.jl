@@ -1,50 +1,36 @@
 module TuringMCMCChainsExt
 
-using Turing
 using Turing: AbstractMCMC, DynamicPPL
-using Turing.Inference: HMC, NUTS, HMCDA, SMC
+using Turing.Inference: AbstractPPL, HMC, NUTS, HMCDA, SMC
 using MCMCChains: MCMCChains
 
-import Turing.Inference: bundle_smc_samples, post_sample_hook
+import Turing.Inference: bundle_output, post_sample_hook
 
-"""
-    loadstate(chain::MCMCChains.Chains)
-
-Load the final state of the sampler from a `MCMCChains.Chains` object.
-
-To save the final state of the sampler, you must use `sample(...; save_state=true)`. If this
-argument was not used during sampling, calling `loadstate` will throw an error.
-"""
-function Turing.Inference.loadstate(chain::MCMCChains.Chains)
-    if !haskey(chain.info, :samplerstate)
-        throw(
-            ArgumentError(
-                "the chain object does not contain the final state of the sampler; to save the final state you must sample with `save_state=true`",
-            ),
-        )
-    end
-    return chain.info[:samplerstate]
-end
-
-function bundle_smc_samples(
-    transitions::Vector{<:DynamicPPL.ParamsWithStats},
-    model::DynamicPPL.Model,
-    sampler::SMC,
+# TODO: remove this extension once DynamicPPL's `bundle_samples` for `MCMCChains.Chains`
+# splits array-valued statistics without colliding with parameter names.
+function bundle_output(
+    output::AbstractMCMC.SamplingOutput,
+    model,
+    spl::SMC,
     state,
-    ::Type{MCMCChains.Chains};
+    chain_type::Type{MCMCChains.Chains};
     kwargs...,
 )
-    # MCMCChains drops non-scalar statistics, so give each filtering step its own internal.
-    ess_per_step = first(transitions).stats.ess_per_step
-    ess_names = ntuple(i -> Symbol("ess_per_step[$i]"), length(ess_per_step))
-    ess_stats = NamedTuple{ess_names}(Tuple(ess_per_step))
-    scalar_transitions = map(transitions) do transition
-        names = filter(!=(:ess_per_step), keys(transition.stats))
-        stats = merge(NamedTuple{names}(transition.stats), ess_stats)
-        DynamicPPL.ParamsWithStats(transition.params, stats)
+    # `from_samples` stores array statistics as `missing`; SMC needs one ESS column per step.
+    samples = map(output.samples) do draw
+        leaves = AbstractPPL.varname_and_value_leaves(draw.stats)
+        return DynamicPPL.ParamsWithStats(
+            draw.params, (; (Symbol(vn) => v for (vn, v) in leaves)...)
+        )
     end
-    return AbstractMCMC.bundle_samples(
-        scalar_transitions, model, sampler, state, MCMCChains.Chains; kwargs...
+    flat = AbstractMCMC.SamplingOutput(samples)
+    return @invoke bundle_output(
+        flat::AbstractMCMC.SamplingOutput,
+        model,
+        spl::AbstractMCMC.AbstractSampler,
+        state,
+        chain_type;
+        kwargs...,
     )
 end
 
