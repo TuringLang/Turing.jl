@@ -63,7 +63,7 @@ Libtask = "0.9.14"
 LinearAlgebra = "1"
 LogDensityProblems = "2"
 LogDensityProblemsAD = "1.4"
-MCMCChains = "7"
+MCMCChains = "7, 8"
 Mooncake = "0.4.182, 0.5"
 # Indirect test dependency, listed only for this cap: FluxML/Optimisers.jl#262
 # (0.4.13) breaks ReverseDiff through `destructure`'s `Restructure` for any

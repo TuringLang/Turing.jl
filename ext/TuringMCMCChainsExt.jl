@@ -6,6 +6,19 @@ using MCMCChains: MCMCChains
 
 import Turing.Inference: bundle_output
 
+if isdefined(MCMCChains, :SamplingOutputChains)
+    function bundle_output(
+        output::AbstractMCMC.SamplingOutput,
+        model,
+        sampler,
+        state,
+        ::Type{MCMCChains.SamplingOutputChains};
+        kwargs...,
+    )
+        return MCMCChains.SamplingOutputChains(output)
+    end
+end
+
 # TODO: remove this extension once DynamicPPL's `bundle_samples` for `MCMCChains.Chains`
 # splits array-valued statistics without colliding with parameter names.
 function bundle_output(

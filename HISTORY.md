@@ -2,6 +2,7 @@
 
   - Convergence sampling, `sample(model, sampler, isdone)`, now goes through Turing's `sample` as an integer count does: it returns the default chain type, supplies default `initial_params` and checks the model. A `NUTS` or `HMCDA` run there that does not resume from `initial_state` needs `n_adapts` or `nadapts`, and discards the adaptation draws unless `discard_adapt=false`; before, it ignored the constructor's `n_adapts` and kept every draw. With `chain_type=AbstractMCMC.SamplingOutput`, `Emcee` returns one column per walker rather than one column of walker vectors ([#2938](https://github.com/TuringLang/Turing.jl/pull/2938)).
   - The divergence warning of `HMC`, `NUTS` and `HMCDA` now appears once per chain for every `chain_type`, and ensemble sampling no longer adds a warning for the combined chain ([#2939](https://github.com/TuringLang/Turing.jl/pull/2939)).
+  - `sample` accepts `chain_type=MCMCChains.SamplingOutputChains` to keep structured draws for model evaluation ([#2931](https://github.com/TuringLang/Turing.jl/pull/2931)).
 
 # 0.49.1
 
