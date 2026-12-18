@@ -124,21 +124,78 @@ arguments may be passed here.
 """
 post_sample_hook(chain, ::AbstractSampler; kwargs...) = nothing
 
+# A second `post_sample_hook` call would invoke user hooks typed on `Any` twice.
+warn_divergences(output, ::AbstractSampler; verbose) = nothing
+
+# A bundler takes the final state, which `SamplingOutput` keeps only under `save_state=true`;
+# the last callback gets it with the bundler's keywords.
+function mcmcsample_and_bundle(rng, model, spl, N; chain_type, callback=nothing, kwargs...)
+    final = Ref{Any}()
+    function capture(rng, model, spl, sample, state, i; kwargs...)
+        final[] = (state, kwargs)
+        callback === nothing || callback(rng, model, spl, sample, state, i; kwargs...)
+        return nothing
+    end
+    direct = chain_type <: SamplingOutput
+    output = AbstractMCMC.mcmcsample(
+        rng,
+        model,
+        spl,
+        N;
+        kwargs...,
+        callback=direct ? callback : capture,
+        chain_type=direct ? chain_type : SamplingOutput,
+    )
+    # `_bundle_samples` returns a container that is not a vector or matrix unchanged.
+    output isa SamplingOutput || throw(
+        ArgumentError(
+            "Turing's `sample` needs `AbstractMCMC.samples` to return a vector or matrix",
+        ),
+    )
+    warn_divergences(output, spl; verbose=kwargs[:verbose])
+    direct && return output
+    state, bundle_kwargs = final[]
+    return bundle_output(output, model, spl, state, chain_type; bundle_kwargs...)
+end
+
+function bundle_output(output::SamplingOutput, model, spl, state, chain_type; kwargs...)
+    function bundle(samples, column)
+        return AbstractMCMC.bundle_samples(
+            samples,
+            model,
+            spl,
+            state,
+            chain_type;
+            stats=output.sampling_stats[column],
+            discard_initial=first(output.iterations) - 1,
+            thinning=Base.step(output.iterations),
+            kwargs...,
+        )
+    end
+    size(output, 2) == 1 && return bundle(vec(output.samples), 1)
+    # `chainscat` needs `AbstractChains`; other types get each iteration's draws as one vector.
+    chain_type <: AbstractMCMC.AbstractChains ||
+        return bundle(map(collect, eachrow(output.samples)), 1)
+    return AbstractMCMC.chainscat(
+        map(j -> bundle(output.samples[:, j], j), axes(output.samples, 2))...
+    )
+end
+
 #########################################
 # Default definitions for the interface #
 #########################################
 
 function AbstractMCMC.sample(
-    model::DynamicPPL.Model, spl::AbstractSampler, N::Integer; kwargs...
+    model::DynamicPPL.Model, spl::AbstractSampler, N_or_isdone; kwargs...
 )
-    return AbstractMCMC.sample(Random.default_rng(), model, spl, N; kwargs...)
+    return AbstractMCMC.sample(Random.default_rng(), model, spl, N_or_isdone; kwargs...)
 end
 
 function AbstractMCMC.sample(
     rng::AbstractRNG,
     model::DynamicPPL.Model,
     spl::AbstractSampler,
-    N::Integer;
+    N_or_isdone;
     initial_params=init_strategy(spl),
     check_model::Bool=true,
     chain_type=DEFAULT_CHAIN_TYPE,
@@ -146,11 +203,11 @@ function AbstractMCMC.sample(
     kwargs...,
 )
     check_model && Turing._check_model(model, spl)
-    chain = AbstractMCMC.mcmcsample(
+    chain = mcmcsample_and_bundle(
         rng,
         model,
         spl,
-        N;
+        N_or_isdone;
         initial_params=Turing._convert_initial_params(initial_params),
         chain_type,
         verbose,

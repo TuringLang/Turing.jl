@@ -86,15 +86,17 @@ end
 Turing.Inference.init_strategy(::Hamiltonian) = DynamicPPL.InitFromUniform()
 
 """
-    sample([rng,] model, sampler::Union{NUTS,HMCDA}, N; kwargs...)
+    sample([rng,] model, sampler::Union{NUTS,HMCDA}, N_or_isdone; kwargs...)
 
-Draw `N` samples from `model` using [`NUTS`](@ref) or [`HMCDA`](@ref).
+Draw `N` samples from `model` using [`NUTS`](@ref) or [`HMCDA`](@ref), or sample until
+`isdone` returns `true`.
 For these samplers, `nadapts` controls adaptation rather than `num_warmup`.
 
 # Keyword Arguments
 
 - `nadapts=sampler.n_adapts`: Maximum number of adaptation steps. `-1`, which constructors
-    set when not given `n_adapts`, selects `min(1000, N ÷ 2)`. `0` disables adaptation.
+    set when not given `n_adapts`, selects `min(1000, N ÷ 2)`, or throws with `isdone`.
+    `0` disables adaptation.
     `NUTS(0, δ)` and `HMCDA(0, δ, λ)` never adapt, regardless of `nadapts`.
 - `discard_adapt=true`: Whether to discard the first `nadapts` samples.
 - `discard_initial=discard_adapt ? nadapts : 0`: Number of initial samples to discard, drawn
@@ -109,7 +111,7 @@ function AbstractMCMC.sample(
     rng::AbstractRNG,
     model::DynamicPPL.Model,
     sampler::AdaptiveHamiltonian,
-    N::Integer;
+    N_or_isdone;
     check_model=true,
     chain_type=DEFAULT_CHAIN_TYPE,
     initial_params=Turing.Inference.init_strategy(sampler),
@@ -131,7 +133,12 @@ function AbstractMCMC.sample(
         # constructor like `NUTS()` or `NUTS(0.65)`,
         # and we should set a default for them.
         if nadapts == -1
-            _nadapts = min(1000, N ÷ 2)
+            N_or_isdone isa Integer || throw(
+                ArgumentError(
+                    "without an integer number of samples, $(nameof(typeof(sampler))) needs `nadapts` or the constructor's `n_adapts`",
+                ),
+            )
+            _nadapts = min(1000, N_or_isdone ÷ 2)
         else
             _nadapts = nadapts
         end
@@ -143,11 +150,11 @@ function AbstractMCMC.sample(
             _discard_initial = discard_initial
         end
 
-        chn = AbstractMCMC.mcmcsample(
+        chn = mcmcsample_and_bundle(
             rng,
             model,
             sampler,
-            N;
+            N_or_isdone;
             chain_type=chain_type,
             initial_state=initial_state,
             progress=progress,
@@ -160,11 +167,11 @@ function AbstractMCMC.sample(
         post_sample_hook(chn, sampler; verbose)
         return chn
     else
-        chn = AbstractMCMC.mcmcsample(
+        chn = mcmcsample_and_bundle(
             rng,
             model,
             sampler,
-            N;
+            N_or_isdone;
             chain_type=chain_type,
             initial_state=initial_state,
             progress=progress,
@@ -500,19 +507,13 @@ function AHMCAdaptor(::Hamiltonian, ::AHMC.AbstractMetric, nadapts::Int; kwargs.
     return AHMC.Adaptation.NoAdaptation()
 end
 
-"""
-    post_sample_hook(chain::FlexiChains.VNChain, sampler::Union{HMC,NUTS,HMCDA}; kwargs...)
-
-Emit a warning message if there are divergent transitions in the chain.
-"""
-function post_sample_hook(
-    chain::FlexiChains.VNChain, ::Union{HMC,NUTS,HMCDA}; verbose::Bool=true, kwargs...
-)
-    n_divergent = round(
-        Int, sum(skipmissing(vec(chain[FlexiChains.Extra(:numerical_error)])))
-    )
-    if verbose && n_divergent > 0
-        @warn "There were $n_divergent divergent transitions. Consider reparameterising your model or using a smaller step size. For adaptive samplers such as NUTS and HMCDA, consider increasing `target_accept`."
+function warn_divergences(output::SamplingOutput, ::Union{HMC,NUTS,HMCDA}; verbose::Bool)
+    verbose || return nothing
+    for draws in eachcol(output.samples)
+        n_divergent = count(draw -> get(draw.stats, :numerical_error, false), draws)
+        if n_divergent > 0
+            @warn "There were $n_divergent divergent transitions. Consider reparameterising your model or using a smaller step size. For adaptive samplers such as NUTS and HMCDA, consider increasing `target_accept`."
+        end
     end
     return nothing
 end

@@ -227,7 +227,7 @@ end
     end
 end
 
-@testset "post_sample_hook" begin
+@testset "divergence warnings" begin
     @model function f()
         x ~ Normal()
         if x < 0
@@ -243,7 +243,18 @@ end
         @test_logs min_level = Logging.Warn match_mode = :any (:warn, warn_message) sample(
             f(), spl, MCMCThreads(), 1000, 2
         )
+        @test_logs min_level = Logging.Warn match_mode = :any (:warn, warn_message) sample(
+            f(), spl, 1000; chain_type=Any
+        )
     end
+
+    @model divergent() = x ~ Normal(0, 1e-6)
+    @test_logs (:warn, warn_message) (:warn, warn_message) sample(
+        divergent(), HMC(10.0, 50), MCMCSerial(), 20, 2
+    )
+    @test_logs min_level = Logging.Warn sample(
+        divergent(), HMC(10.0, 50), 20; verbose=false
+    )
 end
 
 end # module

@@ -149,6 +149,12 @@ using Turing
 
         @test size(c1, 1) == 500
         @test size(c2, 1) == 500
+
+        # A convergence criterion leaves no `N` to derive the default `nadapts` from.
+        isdone(rng, model, spl, samples, state, i; kwargs...) = i > 5
+        @test_throws "needs `nadapts`" sample(gdemo_default, NUTS(), isdone)
+        c3 = sample(StableRNG(seed), gdemo_default, NUTS(5, 0.8), isdone)
+        @test FlexiChains.iter_indices(c3) == 6:10
     end
 
     @testset "AHMC resize" begin
