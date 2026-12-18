@@ -72,6 +72,28 @@ function loadstate(chain::VNChain)
     return FlexiChains.last_sampler_state(chain)
 end
 
+"""
+    loadstate(chain::AbstractMCMC.AbstractChains)
+
+Load the final state of the sampler from a chain that stores it in
+`chain.info[:samplerstate]`, such as an `MCMCChains.Chains`.
+
+To save the final state of the sampler, you must use `sample(...; save_state=true)`. If this
+argument was not used during sampling, calling `loadstate` will throw an error.
+"""
+function loadstate(chain::AbstractMCMC.AbstractChains)
+    # Unsupported without `info` (as for `SamplingOutput`): throw as if no method matched.
+    hasproperty(chain, :info) || throw(MethodError(loadstate, (chain,)))
+    if !haskey(chain.info, :samplerstate)
+        throw(
+            ArgumentError(
+                "the chain object does not contain the final state of the sampler; to save the final state you must sample with `save_state=true`",
+            ),
+        )
+    end
+    return chain.info[:samplerstate]
+end
+
 include("abstractmcmc.jl")
 include("repeat_sampler.jl")
 include("external_sampler.jl")

@@ -507,29 +507,13 @@ function AHMCAdaptor(::Hamiltonian, ::AHMC.AbstractMetric, nadapts::Int; kwargs.
     return AHMC.Adaptation.NoAdaptation()
 end
 
-"""
-    post_sample_hook(chain::FlexiChains.VNChain, sampler::Union{HMC,NUTS,HMCDA}; kwargs...)
-
-Emit a warning message if there are divergent transitions in the chain.
-"""
-function post_sample_hook(
-    chain::FlexiChains.VNChain, ::Union{HMC,NUTS,HMCDA}; verbose::Bool=true, kwargs...
-)
-    n_divergent = round(
-        Int, sum(skipmissing(vec(chain[FlexiChains.Extra(:numerical_error)])))
-    )
-    if verbose && n_divergent > 0
-        @warn "There were $n_divergent divergent transitions. Consider reparameterising your model or using a smaller step size. For adaptive samplers such as NUTS and HMCDA, consider increasing `target_accept`."
-    end
-    return nothing
-end
-
-function post_sample_hook(
-    chain::SamplingOutput, ::Union{HMC,NUTS,HMCDA}; verbose::Bool=true, kwargs...
-)
-    n_divergent = count(draw -> get(draw.stats, :numerical_error, false), chain.samples)
-    if verbose && n_divergent > 0
-        @warn "There were $n_divergent divergent transitions. Consider reparameterising your model or using a smaller step size. For adaptive samplers such as NUTS and HMCDA, consider increasing `target_accept`."
+function warn_divergences(output::SamplingOutput, ::Union{HMC,NUTS,HMCDA}; verbose::Bool)
+    verbose || return nothing
+    for draws in eachcol(output.samples)
+        n_divergent = count(draw -> get(draw.stats, :numerical_error, false), draws)
+        if n_divergent > 0
+            @warn "There were $n_divergent divergent transitions. Consider reparameterising your model or using a smaller step size. For adaptive samplers such as NUTS and HMCDA, consider increasing `target_accept`."
+        end
     end
     return nothing
 end

@@ -673,15 +673,6 @@ function warn_initial_params_ignored(name, why, initial_params)
     return nothing
 end
 
-# An extension hook: `TuringMCMCChainsExt` overrides this to flatten `ess_per_step` into scalars.
-# It cannot specialise `AbstractMCMC.bundle_samples` on `SMC` instead, because the flattened
-# transitions have to be handed back to the generic method and that call would recurse.
-function bundle_smc_samples(transitions, model, sampler, state, chain_type; kwargs...)
-    return AbstractMCMC.bundle_samples(
-        transitions, model, sampler, state, chain_type; kwargs...
-    )
-end
-
 # SMC is a single weighted sweep, not a Markov chain: rather than fake an iteration through
 # AbstractMCMC's step loop (returning the population one particle at a time), we run the sweep
 # and bundle the whole population into the chain in one shot. `discard_initial`/`thinning` and the
@@ -719,6 +710,12 @@ function AbstractMCMC.sample(
     if callback !== nothing
         @warn "SMC runs one sweep rather than an MCMC loop, so there are no per-iteration callbacks; `callback` is ignored."
     end
+    chain = smcsample_and_bundle(rng, model, sampler, nparticles; chain_type, kwargs...)
+    post_sample_hook(chain, sampler; verbose)
+    return chain
+end
+
+function smcsample_and_bundle(rng, model, sampler, nparticles; chain_type, kwargs...)
     particles = [Particle(model, particle_rng(rng)) for _ in 1:nparticles]
     logZ, ess_per_step = sweep!(
         rng, particles, sampler.resampler, sampler.multithreaded; ess=true
@@ -739,9 +736,8 @@ function AbstractMCMC.sample(
             particles[a].varinfo, (; log_normalizing_constant=logZ, ess_per_step)
         )
     end
-    chain = bundle_smc_samples(transitions, model, sampler, nothing, chain_type; kwargs...)
-    post_sample_hook(chain, sampler; verbose)
-    return chain
+    output = SamplingOutput(reshape(transitions, :, 1))
+    return bundle_output(output, model, sampler, nothing, chain_type; kwargs...)
 end
 
 #

@@ -12,7 +12,10 @@ using Turing
 Turing.setprogress!(false)
 
 # This sampler does nothing (it just stays at the existing state)
-struct StaticSampler <: AbstractMCMC.AbstractSampler end
+struct StaticSampler{H} <: AbstractMCMC.AbstractSampler
+    hook::H
+end
+StaticSampler() = StaticSampler(nothing)
 function AbstractMCMC.step(
     rng::Random.AbstractRNG,
     model::DynamicPPL.Model,
@@ -36,11 +39,31 @@ function AbstractMCMC.step(
     return DynamicPPL.ParamsWithStats(vnt, (;)), vnt
 end
 
+function Turing.Inference.post_sample_hook(
+    chain::Union{VNChain,MCMCChains.Chains,AbstractMCMC.SamplingOutput},
+    sampler::StaticSampler;
+    kwargs...,
+)
+    sampler.hook === nothing || (sampler.hook[] = chain)
+    return nothing
+end
+
 function mcmc_values(chain::MCMCChains.Chains, name::Symbol)
     return reshape(Array(chain[name]), size(chain, 1), size(chain, 3))
 end
 
 @testset verbose = true "chains.jl" begin
+    @testset "post_sample_hook receives the returned chain" begin
+        @model hook_model() = x ~ Normal()
+        for chain_type in (VNChain, MCMCChains.Chains, AbstractMCMC.SamplingOutput)
+            for args in ((3,), (MCMCSerial(), 3, 2))
+                hook = Ref{Any}()
+                chain = sample(hook_model(), StaticSampler(hook), args...; chain_type)
+                @test hook[] === chain
+            end
+        end
+    end
+
     @testset "basic sampling" begin
         @model function demomodel(x)
             m ~ Normal(0, 1.0)
