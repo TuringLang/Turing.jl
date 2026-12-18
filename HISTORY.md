@@ -9,6 +9,8 @@
   - `MH(cov_matrix)` rejects discrete variables, and `Gibbs` checks each component's support for discrete variables ([#2921](https://github.com/TuringLang/Turing.jl/pull/2921)).
   - `externalsampler(DynamicHMC.NUTS(...))` passes its configuration (`max_depth`, `min_Δ`, `turn_statistic_configuration`) to warmup and the first draw, which previously used `DynamicHMC.NUTS()` defaults ([#2922](https://github.com/TuringLang/Turing.jl/pull/2922)).
   - `loglikelihood` of a MAP result now returns the log likelihood at the fitted parameters. It previously returned the log joint ([#2926](https://github.com/TuringLang/Turing.jl/pull/2926)).
+  - DynamicPPL 0.43 is now the minimum ([#2915](https://github.com/TuringLang/Turing.jl/pull/2915)).
+  - Gibbs again supports latent variables passed as `missing` in model arguments ([#2915](https://github.com/TuringLang/Turing.jl/pull/2915)).
 
 # 0.49.0
 
