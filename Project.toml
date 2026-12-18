@@ -38,12 +38,10 @@ StatsFuns = "4c63d2b9-4356-54db-8cca-17b64c39e42c"
 
 [weakdeps]
 DynamicHMC = "bbc10e6e-7c05-544b-b16e-64fede858acb"
-MCMCChains = "c7f686f2-ff18-58e9-bc7b-31028e88f75d"
 
 [extensions]
 TuringDistributionsExt = "Distributions"
 TuringDynamicHMCExt = "DynamicHMC"
-TuringMCMCChainsExt = "MCMCChains"
 
 [compat]
 ADTypes = "1.18"
@@ -60,14 +58,13 @@ DataStructures = "0.18, 0.19"
 Distributions = "0.25.77"
 DocStringExtensions = "0.8, 0.9"
 DynamicHMC = "3.4"
-DynamicPPL = "0.42.13"
+DynamicPPL = "0.42.15"
 EllipticalSliceSampling = "0.5, 1, 2"
 FlexiChains = "0.6"
 ForwardDiff = "0.10.3, 1"
 Libtask = "0.9.14"
 LinearAlgebra = "1"
 LogDensityProblems = "2"
-MCMCChains = "5, 6, 7"
 Optimization = "3, 4, 5"
 OptimizationOptimJL = "0.1 - 0.4"
 OrderedCollections = "1, 2"
