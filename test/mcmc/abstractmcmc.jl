@@ -117,7 +117,7 @@ end
             oavis = sample(
                 model, spl, 1; initial_params=inits, progress=false, chain_type=Any
             )
-            oavi = only(oavis)
+            oavi = only(oavis.samples)
             @test DynamicPPL.get_raw_values(oavi)[@varname(p)] == 0.2
             @test DynamicPPL.getlogjoint(oavi) == lptrue
 
@@ -132,8 +132,7 @@ end
                 progress=false,
                 chain_type=Any,
             )
-            for oavis in oaviss
-                oavi = only(oavis)
+            for oavi in oaviss.samples
                 @test DynamicPPL.get_raw_values(oavi)[@varname(p)] == 0.2
                 @test DynamicPPL.getlogjoint(oavi) == lptrue
             end
@@ -163,7 +162,7 @@ end
             oavis = sample(
                 model, spl, 1; initial_params=inits, progress=false, chain_type=Any
             )
-            oavi = only(oavis)
+            oavi = only(oavis.samples)
             vnt = DynamicPPL.get_raw_values(oavi)
             @test vnt[@varname(s)] == 4
             @test vnt[@varname(m)] == -1
@@ -180,8 +179,7 @@ end
                 progress=false,
                 chain_type=Any,
             )
-            for oavis in oaviss
-                oavi = only(oavis)
+            for oavi in oaviss.samples
                 vnt = DynamicPPL.get_raw_values(oavi)
                 @test vnt[@varname(s)] == 4
                 @test vnt[@varname(m)] == -1
@@ -203,7 +201,7 @@ end
             oavis = sample(
                 model, spl, 1; initial_params=inits, progress=false, chain_type=Any
             )
-            vnt = DynamicPPL.get_raw_values(only(oavis))
+            vnt = DynamicPPL.get_raw_values(only(oavis.samples))
             @test !ismissing(vnt[@varname(s)])
             @test vnt[@varname(m)] == -1
 
@@ -218,12 +216,24 @@ end
                 progress=false,
                 chain_type=Any,
             )
-            for oavis in oaviss
-                vnt = DynamicPPL.get_raw_values(only(oavis))
+            for oavi in oaviss.samples
+                vnt = DynamicPPL.get_raw_values(oavi)
                 @test !ismissing(vnt[@varname(s)])
                 @test vnt[@varname(m)] == -1
             end
         end
+    end
+end
+
+struct FromSamplesOnly
+    samples::Matrix
+end
+AbstractMCMC.from_samples(::Type{FromSamplesOnly}, samples) = FromSamplesOnly(samples)
+
+@testset "chain type with `from_samples` but no `convert`" begin
+    @model f() = x ~ Normal()
+    for (args, n) in (((3,), 1), ((MCMCSerial(), 3, 2), 2))
+        @test size(sample(f(), MH(), args...; chain_type=FromSamplesOnly).samples) == (3, n)
     end
 end
 
@@ -257,11 +267,11 @@ end
     )
 end
 
-@testset "bundler gets the final state" begin
+@testset "saved state is the final one" begin
     @model f() = x ~ Normal()
     chn = sample(f(), HMC(0.1, 2), 5; thinning=2, save_state=true)
     # The initial step is `i == 0`; the 4 kept draws after it take 2 steps each.
-    @test only(loadstate(chn)).i == 8
+    @test loadstate(chn).i == 8
 end
 
 end # module

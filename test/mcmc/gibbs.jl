@@ -6,6 +6,7 @@ using ..NumericalTests:
     check_MoGtest_default_z_vector,
     check_gdemo,
     check_numerical,
+    draws_of,
     two_sample_test
 import Combinatorics
 using AbstractMCMC: AbstractMCMC
@@ -14,7 +15,6 @@ using Bijectors: Bijectors
 using Distributions: Distributions, InverseGamma, Normal
 using Distributions: sample
 using DynamicPPL: DynamicPPL
-using FlexiChains: FlexiChains
 using ForwardDiff: ForwardDiff
 using LinearAlgebra: LinearAlgebra
 using Random: Random, Xoshiro
@@ -310,9 +310,8 @@ end
     )
     # Gibbs's restriction, not the model's: another sampler takes it, and so does Gibbs once
     # the variable is declared in the model rather than taken as an argument.
-    @test mean(
-        sample(StableRNG(468), impute(missing), MH(), 2000; progress=false)[@varname(m)]
-    ) ≈ 2 / 3 atol = 0.15
+    chn = sample(StableRNG(468), impute(missing), MH(), 2000; progress=false)
+    @test mean(draws_of(chn, @varname(m))) ≈ 2 / 3 atol = 0.15
     @model function impute_inner()
         m ~ Normal(0, 1)
         x ~ Normal(m, 1)
@@ -326,8 +325,8 @@ end
         progress=false,
     )
     # Conjugate posterior: E[m] = 2/3, E[x] = 4/3.
-    @test mean(chn[@varname(m)]) ≈ 2 / 3 atol = 0.15
-    @test mean(chn[@varname(x)]) ≈ 4 / 3 atol = 0.15
+    @test mean(draws_of(chn, @varname(m))) ≈ 2 / 3 atol = 0.15
+    @test mean(draws_of(chn, @varname(x))) ≈ 4 / 3 atol = 0.15
 end
 
 @testset "Missing Gibbs samplers throw error" begin
@@ -484,7 +483,7 @@ end
     )
     chain1 = sample(Xoshiro(23), gdemo_default, sampler1, 10)
     chain2 = sample(Xoshiro(23), gdemo_default, sampler1, 10)
-    @test FlexiChains.has_same_data(chain1, chain2)
+    @test chain1.samples == chain2.samples
 end
 
 @testset "Gibbs warmup" begin
@@ -603,12 +602,12 @@ end
             @varname(s) => RepeatSampler(HMC(0.1, 5), 3),
             @varname(m) => RepeatSampler(PG(10), 2),
         )
-        @test sample(gdemo_default, s1, N) isa VNChain
-        @test sample(gdemo_default, s2, N) isa VNChain
-        @test sample(gdemo_default, s3, N) isa VNChain
-        @test sample(gdemo_default, s4, N) isa VNChain
-        @test sample(gdemo_default, s5, N) isa VNChain
-        @test sample(gdemo_default, s6, N) isa VNChain
+        @test sample(gdemo_default, s1, N) isa AbstractMCMC.SamplingOutput
+        @test sample(gdemo_default, s2, N) isa AbstractMCMC.SamplingOutput
+        @test sample(gdemo_default, s3, N) isa AbstractMCMC.SamplingOutput
+        @test sample(gdemo_default, s4, N) isa AbstractMCMC.SamplingOutput
+        @test sample(gdemo_default, s5, N) isa AbstractMCMC.SamplingOutput
+        @test sample(gdemo_default, s6, N) isa AbstractMCMC.SamplingOutput
     end
 
     # Test various combinations of samplers against models for which we know the analytical
@@ -689,22 +688,14 @@ end
         end
         model = gdemo_copy()
 
-        function AbstractMCMC.bundle_samples(
-            samples::Vector, ::typeof(model), ::Gibbs, state, ::Type{VNChain}; kwargs...
-        )
-            @nospecialize
-            samples isa Vector{<:DynamicPPL.ParamsWithStats} ||
-                error("incorrect transitions")
-            return nothing
-        end
-
         function callback(rng, model, sampler, sample, state, i; kwargs...)
             sample isa DynamicPPL.ParamsWithStats || error("incorrect sample")
             return nothing
         end
 
         alg = Gibbs(:s => MH(), :m => HMC(0.2, 4))
-        @test sample(model, alg, 100; callback=callback) === nothing
+        chain = sample(model, alg, 100; callback=callback)
+        @test chain.samples isa AbstractMatrix{<:DynamicPPL.ParamsWithStats}
     end
 
     @testset "dynamic model needs a sampler built for varying dimension" begin
@@ -783,7 +774,7 @@ end
                 discard_initial=1000,
                 progress=false,
             )
-            bs = vec(chn[@varname(b)])
+            bs = vec(draws_of(chn, @varname(b)))
             @test count(==(1), bs) / length(bs) ≈ 0.394 atol = 0.05
         end
 
@@ -959,7 +950,7 @@ end
             discard_initial=1000,
             progress=false,
         )
-        bs = vec(chn[@varname(b)])
+        bs = vec(draws_of(chn, @varname(b)))
         @test count(==(1), bs) / length(bs) ≈ 0.394 atol = 0.05
         @test_throws "does not implement" sample(
             StableRNG(42),
@@ -995,7 +986,7 @@ end
             progress=false,
         )
         @test size(chn, 1) == 2000
-        bs = vec(chn[@varname(b)])
+        bs = vec(draws_of(chn, @varname(b)))
         @test count(==(1), bs) / length(bs) ≈ 0.394 atol = 0.05
 
         # The posterior above is only evidence about disappearance and reappearance if the
@@ -1006,14 +997,14 @@ end
         @test (0, 1) in transitions
 
         # Both states of `b` are visited, so the chain is not stuck in one dimension.
-        @test length(unique(skipmissing(chn[@varname(b)]))) == 2
+        @test length(unique(skipmissing(draws_of(chn, @varname(b))))) == 2
 
-        theta1_samples = collect(skipmissing(chn[@varname(θ[1])]))
+        theta1_samples = collect(skipmissing(draws_of(chn, @varname(θ[1]))))
         @test all(isfinite, theta1_samples)
         @test std(theta1_samples) > 0.1
 
         # `θ[2]` exists only while `b == 1`, so the chain holds both missing and present values.
-        theta2_samples = chn[@varname(θ[2])]
+        theta2_samples = draws_of(chn, @varname(θ[2]))
         @test any(ismissing, theta2_samples)
         @test any(!ismissing, theta2_samples)
     end
@@ -1087,15 +1078,15 @@ end
                 vns = DynamicPPL.TestUtils.varnames(model)
                 vn_leaves = Set{DynamicPPL.VarName}()
                 for vn in vns
-                    val = first(chain[vn])
+                    val = first(draws_of(chain, vn))
                     leaves = AbstractPPL.varname_leaves(vn, val)
                     vn_leaves = union(vn_leaves, leaves)
                 end
 
                 # Perform KS test to ensure that the chains are similar.
                 for vn in vn_leaves
-                    vals = vec(chain[vn])
-                    true_vals = vec(chain_true[vn])
+                    vals = vec(draws_of(chain, vn))
+                    true_vals = vec(draws_of(chain_true, vn))
                     @test two_sample_test(vals, true_vals; warn_on_fail=true)
                     # Let's make sure that the significance level is not too low by
                     # checking that the KS test fails for some simple transformations.
@@ -1187,11 +1178,11 @@ end
         )
         # HMC's diagnostics are prefixed with the variables that component samples. As for a
         # standalone HMC chain, the initial step has no stats, so the first entry is missing.
-        acceptance = collect(skipmissing(vec(chn[Symbol("h_acceptance_rate")])))
+        acceptance = collect(skipmissing(vec(draws_of(chn, Symbol("h_acceptance_rate")))))
         @test length(acceptance) == 9
         @test all(0 .<= acceptance .<= 1)
-        @test all(>(0), collect(skipmissing(vec(chn[Symbol("h_n_steps")]))))
-        accepted = collect(skipmissing(vec(chn[Symbol("m_accepted")])))
+        @test all(>(0), collect(skipmissing(vec(draws_of(chn, Symbol("h_n_steps"))))))
+        accepted = collect(skipmissing(vec(draws_of(chn, Symbol("m_accepted")))))
         @test length(accepted) == 10
         @test all(a -> a isa Bool, accepted)
 
@@ -1205,8 +1196,12 @@ end
             5;
             progress=false,
         )
-        @test !isempty(collect(skipmissing(vec(chn2[Symbol("h_1_acceptance_rate")]))))
-        @test !isempty(collect(skipmissing(vec(chn2[Symbol("h_2_acceptance_rate")]))))
+        @test !isempty(
+            collect(skipmissing(vec(draws_of(chn2, Symbol("h_1_acceptance_rate")))))
+        )
+        @test !isempty(
+            collect(skipmissing(vec(draws_of(chn2, Symbol("h_2_acceptance_rate")))))
+        )
 
         # Statistic names must not parse as variable names: chain packages read variable
         # structure back out of them, so a stat called `x[1]_acceptance_rate` would be served
@@ -1225,7 +1220,8 @@ end
             progress=false,
         )
         stat_names = filter(
-            n -> occursin("acceptance_rate", string(n)), string.(collect(keys(chn3)))
+            n -> occursin("acceptance_rate", n),
+            string.(union((keys(draw.stats) for draw in chn3.samples)...)),
         )
         @test length(stat_names) == 2
         @test !any(
@@ -1252,10 +1248,10 @@ end
             100;
             progress=false,
         )
-        @test all(h -> lo < h < hi, vec(chn[@varname(h)]))
+        @test all(h -> lo < h < hi, vec(draws_of(chn, @varname(h))))
         # `m` is sampled by MH, which initialises from the prior, so it is not restricted to
         # the range HMC would use.
-        @test any(m -> !(lo < m < hi), vec(chn[@varname(m)]))
+        @test any(m -> !(lo < m < hi), vec(draws_of(chn, @varname(m))))
     end
 
     @testset "a component may move another block's support, at the caller's risk" begin
@@ -1400,16 +1396,15 @@ end
             end
             return 0.5 ~ Normal(x, 5.0)
         end
-        shared = mean(
-            sample(
-                StableRNG(1),
-                disjoint_supports(),
-                Gibbs((@varname(b), @varname(x)) => MH()),
-                3000;
-                discard_initial=500,
-                progress=false,
-            )[@varname(b)],
+        shared_chain = sample(
+            StableRNG(1),
+            disjoint_supports(),
+            Gibbs((@varname(b), @varname(x)) => MH()),
+            3000;
+            discard_initial=500,
+            progress=false,
         )
+        shared = mean(draws_of(shared_chain, @varname(b)))
         @test shared ≈ 0.5 atol = 0.06
         split_chain = sample(
             StableRNG(1),
@@ -1422,7 +1417,7 @@ end
         )
         # Absorbed: every draw of `b` is the value it started at. Asserted so that a future
         # change which makes this partition mix, or refuses it again, is noticed here.
-        @test length(unique(vec(split_chain[@varname(b)]))) == 1
+        @test length(unique(vec(draws_of(split_chain, @varname(b))))) == 1
 
         # A distribution whose PARAMETERS depend on another block is the ordinary hierarchical
         # case and must not be refused: `x`'s support is the whole line every sweep.
@@ -1462,7 +1457,7 @@ end
                 400;
                 progress=false,
             )
-            ms = vec(chn[@varname(m)])
+            ms = vec(draws_of(chn, @varname(m)))
             @test all(isfinite, ms)
             # Not adapting is fine; not moving is not.
             @test std(ms) > 0.1
@@ -1555,7 +1550,7 @@ end
                 check_model=false,
                 progress=false,
             )
-            return mean(vec(chn[@varname(x)]) .> 0)
+            return mean(vec(draws_of(chn, @varname(x))) .> 0)
         end
         @test mean(ps) ≈ 0.5 atol = 0.02
 
@@ -1605,8 +1600,8 @@ end
             progress=false,
         )
         @test size(chn, 1) == 2000
-        @test any(!ismissing, chn[@varname(z)])
-        xs = vec(chn[@varname(x)])
+        @test any(!ismissing, draws_of(chn, @varname(z)))
+        xs = vec(draws_of(chn, @varname(x)))
         @test count(>(0), xs) / length(xs) ≈ 0.5 atol = 0.06
 
         # Every variable has to be declared, so leaving `z` out is rejected whether it turns
@@ -1673,7 +1668,9 @@ end
             Xoshiro(1), colon_eq_plain(), Gibbs(@varname(m) => MH()), 10; progress=false
         )
         @test all(
-            ≈(100), collect(skipmissing(vec(chn[@varname(n)]))) .- vec(chn[@varname(m)])
+            ≈(100),
+            collect(skipmissing(vec(draws_of(chn, @varname(n))))) .-
+            vec(draws_of(chn, @varname(m))),
         )
     end
 
@@ -1696,7 +1693,7 @@ end
             check_model=false,
             progress=false,
         )
-        @test length(unique(vec(chn[@varname(n)]))) == 3
+        @test length(unique(vec(draws_of(chn, @varname(n))))) == 3
 
         # Split off, `x[2]` comes and goes under the `n` component's step while the `x`
         # component is the one that samples it, so the partition is rejected before `PG`'s own
@@ -1767,9 +1764,9 @@ end
         end
         model = model1()
         spl = Gibbs(@varname(x[1]) => HMC(0.5, 10), @varname(y.a) => MH())
-        @test sample(model, spl, 10) isa VNChain
+        @test sample(model, spl, 10) isa AbstractMCMC.SamplingOutput
         spl = Gibbs((@varname(x[1]), @varname(y.a)) => HMC(0.5, 10))
-        @test sample(model, spl, 10) isa VNChain
+        @test sample(model, spl, 10) isa AbstractMCMC.SamplingOutput
     end
 
     @testset "submodels" begin
@@ -1783,9 +1780,9 @@ end
         spl = Gibbs(
             @varname(a.x) => HMC(0.5, 10), @varname(b.x) => MH(), @varname(x) => MH()
         )
-        @test sample(model, spl, 10) isa VNChain
+        @test sample(model, spl, 10) isa AbstractMCMC.SamplingOutput
         spl = Gibbs((@varname(a.x), @varname(b.x), @varname(x)) => MH())
-        @test sample(model, spl, 10) isa VNChain
+        @test sample(model, spl, 10) isa AbstractMCMC.SamplingOutput
 
         @testset "regression test for #2798" begin
             @model function vect_inner()
@@ -1860,7 +1857,9 @@ end
                 chn = sample(
                     logp_check(), Gibbs(@varname(x) => sampler), 100; progress=false
                 )
-                @test isapprox(logpdf.(Normal(), chn[@varname(x)]), chn[:logjoint])
+                @test isapprox(
+                    logpdf.(Normal(), draws_of(chn, @varname(x))), draws_of(chn, :logjoint)
+                )
             end
         end
 
@@ -1911,7 +1910,7 @@ end
             progress=false,
         )
         for name in ("m1_acceptance_rate", "m2_acceptance_rate")
-            @test !isempty(collect(skipmissing(vec(chain[Symbol(name)]))))
+            @test !isempty(collect(skipmissing(vec(draws_of(chain, Symbol(name))))))
         end
     end
 
@@ -1960,8 +1959,8 @@ end
             # Ground truth from NUTS. Asserted on the SPLIT partitions, which are the only
             # ones that condition `y` on an `x` sampled elsewhere: a range check on `x`, or
             # a mean over one block holding both, passes with the staleness reintroduced.
-            @test mean(chn[:x]) ≈ 0.0 atol = 0.1
-            @test mean(chn[:y]) ≈ 1.5 atol = 0.1
+            @test mean(draws_of(chn, @varname(x))) ≈ 0.0 atol = 0.1
+            @test mean(draws_of(chn, @varname(y))) ≈ 1.5 atol = 0.1
         end
     end
 end

@@ -710,12 +710,12 @@ function AbstractMCMC.sample(
     if callback !== nothing
         @warn "SMC runs one sweep rather than an MCMC loop, so there are no per-iteration callbacks; `callback` is ignored."
     end
-    chain = smcsample_and_bundle(rng, model, sampler, nparticles; chain_type, kwargs...)
+    chain = smcsample_and_bundle(rng, model, sampler, nparticles; chain_type)
     post_sample_hook(chain, sampler; verbose)
     return chain
 end
 
-function smcsample_and_bundle(rng, model, sampler, nparticles; chain_type, kwargs...)
+function smcsample_and_bundle(rng, model, sampler, nparticles; chain_type)
     particles = [Particle(model, particle_rng(rng)) for _ in 1:nparticles]
     logZ, ess_per_step = sweep!(
         rng, particles, sampler.resampler, sampler.multithreaded; ess=true
@@ -736,8 +736,7 @@ function smcsample_and_bundle(rng, model, sampler, nparticles; chain_type, kwarg
             particles[a].varinfo, (; log_normalizing_constant=logZ, ess_per_step)
         )
     end
-    output = SamplingOutput(reshape(transitions, :, 1))
-    return bundle_output(output, model, sampler, nothing, chain_type; kwargs...)
+    return convert_output(chain_type, SamplingOutput(reshape(transitions, :, 1)))
 end
 
 #

@@ -6,13 +6,14 @@ using Random: Random
 using StableRNGs: StableRNG
 using Test: @testset, @test
 using Turing
+using ..NumericalTests: draws_of
 
 function check_dist_numerical(
     dist, chn; mean_atol=0.1, mean_rtol=0.1, var_atol=1.0, var_rtol=0.5
 )
     @testset "numerical" begin
         # Extract values.
-        chn_xs = chn[@varname(x)]
+        chn_xs = draws_of(chn, @varname(x))
 
         # Check means.
         dist_mean = mean(dist)

@@ -1,5 +1,6 @@
 module MHTests
 
+using AbstractMCMC: AbstractMCMC
 using AdvancedMH: AdvancedMH
 using Distributions: Dirichlet, Exponential, LogNormal, MvNormal, Normal, sample
 using DynamicPPL: DynamicPPL, filldist
@@ -11,7 +12,7 @@ using Turing
 using Turing.Inference: Inference
 
 using ..Models: gdemo_default, MoGtest_default
-using ..NumericalTests: check_MoGtest_default, check_gdemo
+using ..NumericalTests: check_MoGtest_default, check_gdemo, draws_of
 
 @testset "mh.jl" begin
     @info "Starting MH tests"
@@ -44,7 +45,8 @@ using ..NumericalTests: check_MoGtest_default, check_gdemo
                 x ~ Normal()
                 return 1.0 ~ Normal(only_float64(x), 1)
             end
-            @test sample(nondifferentiable(), MH([0.1;;]), 10; progress=false) isa VNChain
+            @test sample(nondifferentiable(), MH([0.1;;]), 10; progress=false) isa
+                AbstractMCMC.SamplingOutput
         end
 
         @testset "linking and Jacobian" begin
@@ -57,10 +59,10 @@ using ..NumericalTests: check_MoGtest_default, check_gdemo
             function test_mean_and_std(spl)
                 @testset let spl = spl
                     chn = sample(StableRNG(468), f(), spl, 20_000)
-                    @test mean(chn[:x]) ≈ mean(Normal()) atol = 0.1
-                    @test std(chn[:x]) ≈ std(Normal()) atol = 0.1
-                    @test mean(chn[:y]) ≈ mean(Beta(2, 2)) atol = 0.1
-                    @test std(chn[:y]) ≈ std(Beta(2, 2)) atol = 0.1
+                    @test mean(draws_of(chn, @varname(x))) ≈ mean(Normal()) atol = 0.1
+                    @test std(draws_of(chn, @varname(x))) ≈ std(Normal()) atol = 0.1
+                    @test mean(draws_of(chn, @varname(y))) ≈ mean(Beta(2, 2)) atol = 0.1
+                    @test std(draws_of(chn, @varname(y))) ≈ std(Beta(2, 2)) atol = 0.1
                 end
             end
             test_mean_and_std(MH())
@@ -83,9 +85,9 @@ using ..NumericalTests: check_MoGtest_default, check_gdemo
                 return 2.0 ~ Normal(y)
             end
             chn = sample(StableRNG(468), f(), MH(), 10000)
-            @test mean(chn[:a]) ≈ 0.0 atol = 0.05
-            @test mean(chn[:x]) ≈ 2 / 3 atol = 0.05
-            @test mean(chn[:y]) ≈ 4 / 3 atol = 0.05
+            @test mean(draws_of(chn, @varname(a))) ≈ 0.0 atol = 0.05
+            @test mean(draws_of(chn, @varname(x))) ≈ 2 / 3 atol = 0.05
+            @test mean(draws_of(chn, @varname(y))) ≈ 4 / 3 atol = 0.05
         end
     end
 
@@ -97,7 +99,7 @@ using ..NumericalTests: check_MoGtest_default, check_gdemo
         end
         for spl in (MH(), MH([1.0;;]))
             chn = sample(f(), spl, 20)
-            @test chn[:y] == chn[:x] .^ 2
+            @test draws_of(chn, @varname(y)) == draws_of(chn, @varname(x)) .^ 2
         end
     end
 
@@ -178,8 +180,8 @@ using ..NumericalTests: check_MoGtest_default, check_gdemo
         chn_big = sample(StableRNG(seed), mod, alg_big, 1_000)
 
         # Test that the small variance version is actually smaller.
-        variance_small = var(diff(chn_small[@varname(μ[1])]; dims=1))
-        variance_big = var(diff(chn_big[@varname(μ[1])]; dims=1))
+        variance_small = var(diff(draws_of(chn_small, @varname(μ[1])); dims=1))
+        variance_big = var(diff(draws_of(chn_big, @varname(μ[1])); dims=1))
         @test variance_small < variance_big / 100.0
     end
 
@@ -193,12 +195,12 @@ using ..NumericalTests: check_MoGtest_default, check_gdemo
 
         chain = sample(StableRNG(seed), test(1), MH(), 5_000)
         for i in 1:5
-            @test mean(chain[@varname(T[1][i])]) ≈ 0.2 atol = 0.01
+            @test mean(draws_of(chain, @varname(T[1][i]))) ≈ 0.2 atol = 0.01
         end
 
         chain = sample(StableRNG(seed), test(10), MH(), 5_000)
         for j in 1:10, i in 1:5
-            @test mean(chain[@varname(T[j][i])]) ≈ 0.2 atol = 0.01
+            @test mean(draws_of(chain, @varname(T[j][i]))) ≈ 0.2 atol = 0.01
         end
     end
 
@@ -211,9 +213,9 @@ using ..NumericalTests: check_MoGtest_default, check_gdemo
             uplo_sym = uplo == 'U' ? :U : :L
             for ((i, j), v) in zip(indices, values)
                 if uplo == 'U'  # Transpose
-                    @test mean(chain[@varname(x.$uplo_sym[j, i])]) ≈ v atol = 0.01
+                    @test mean(draws_of(chain, @varname(x.$uplo_sym[j, i]))) ≈ v atol = 0.01
                 else
-                    @test mean(chain[@varname(x.$uplo_sym[i, j])]) ≈ v atol = 0.01
+                    @test mean(draws_of(chain, @varname(x.$uplo_sym[i, j]))) ≈ v atol = 0.01
                 end
             end
         end

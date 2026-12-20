@@ -1,4 +1,10 @@
-# 0.49.2 (unreleased)
+# 0.50.0 (unreleased)
+
+## Breaking changes
+
+  - `sample` now returns `AbstractMCMC.SamplingOutput` instead of `VNChain`; access draws through `output.samples` (iterations × chains). For diagnostics, pass `chain_type=MCMCChains.Chains2`; for the previous `VNChain` output, import it from FlexiChains 0.6 and pass `chain_type=VNChain`, since Turing no longer exports it. To resume, keep the default output with `save_state=true` and use `initial_state=loadstate(output)`, replacing `only(loadstate(chain))` for one chain; several chains return a vector of states. Converted `VNChain`s no longer retain iteration indices, timings or sampler states. Custom chain types must replace `bundle_samples` with `convert(::Type{C}, output::SamplingOutput)` or `AbstractMCMC.from_samples(C, samples)`; bundling keywords such as `sort_chain` no longer apply. `chain_type=Any` now returns the output rather than vectors of draws ([#PR](https://github.com/TuringLang/Turing.jl/pull/PR)).
+
+## Other changes
 
   - Convergence sampling, `sample(model, sampler, isdone)`, now goes through Turing's `sample` as an integer count does: it returns the default chain type, supplies default `initial_params` and checks the model. A `NUTS` or `HMCDA` run there that does not resume from `initial_state` needs `n_adapts` or `nadapts`, and discards the adaptation draws unless `discard_adapt=false`; before, it ignored the constructor's `n_adapts` and kept every draw. With `chain_type=AbstractMCMC.SamplingOutput`, `Emcee` returns one column per walker rather than one column of walker vectors ([#2938](https://github.com/TuringLang/Turing.jl/pull/2938)).
   - The divergence warning of `HMC`, `NUTS` and `HMCDA` now appears once per chain for every `chain_type`, and ensemble sampling no longer adds a warning for the combined chain ([#2939](https://github.com/TuringLang/Turing.jl/pull/2939)).

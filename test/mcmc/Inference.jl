@@ -1,7 +1,7 @@
 module InferenceTests
 
 using ..Models: gdemo_d, gdemo_default
-using ..NumericalTests: check_gdemo, check_numerical
+using ..NumericalTests: check_gdemo, check_numerical, draws_of
 using Bijectors: Bijectors
 using Distributions: Bernoulli, Beta, InverseGamma, Normal, ContinuousUnivariateDistribution
 using Distributions: sample
@@ -9,7 +9,6 @@ using AbstractMCMC: AbstractMCMC
 import AdvancedMH
 import DynamicPPL
 using DynamicPPL: filldist
-using FlexiChains: FlexiChains, VNChain
 import ForwardDiff
 using LinearAlgebra: I
 import Random
@@ -47,7 +46,7 @@ using Turing
                 rng2 = Xoshiro(5)
                 chain2 = sample(rng2, model, sampler, MCMCThreads(), 10, 4)
 
-                @test FlexiChains.has_same_data(chain1, chain2)
+                @test chain1.samples == chain2.samples
             end
 
             # Should also be stable with an explicit RNG
@@ -60,7 +59,7 @@ using Turing
                 Random.seed!(rng, local_seed)
                 chain2 = sample(rng, model, sampler, MCMCThreads(), 10, 4)
 
-                @test FlexiChains.has_same_data(chain1, chain2)
+                @test chain1.samples == chain2.samples
             end
         end
 
@@ -95,32 +94,26 @@ using Turing
 
         @testset "single-chain" begin
             chn1 = sample(demo(), StaticSampler(), 10; save_state=true)
-            @test FlexiChains.last_sampler_state(chn1) isa
-                AbstractVector{<:DynamicPPL.ParamsWithStats}
-            @test length(FlexiChains.last_sampler_state(chn1)) == 1
-            chn2 = sample(demo(), StaticSampler(), 10; initial_state=only(loadstate(chn1)))
-            xval = chn1[@varname(x)][1]
-            @test all(chn2[@varname(x)] .== xval)
+            chn2 = sample(demo(), StaticSampler(), 10; initial_state=loadstate(chn1))
+            xval = draws_of(chn1, @varname(x))[1]
+            @test all(draws_of(chn2, @varname(x)) .== xval)
         end
 
-        @testset "multiple-chain" for nchains in [1, 3]
-            chn1 = sample(
-                demo(), StaticSampler(), MCMCThreads(), 10, nchains; save_state=true
-            )
-            @test FlexiChains.last_sampler_state(chn1) isa
-                AbstractVector{<:DynamicPPL.ParamsWithStats}
-            @test length(FlexiChains.last_sampler_state(chn1)) == nchains
+        @testset "multiple-chain" for nchains in [1, 3],
+            ensemble in (MCMCSerial(), MCMCThreads())
+
+            chn1 = sample(demo(), StaticSampler(), ensemble, 10, nchains; save_state=true)
             niters = 10
             chn2 = sample(
                 demo(),
                 StaticSampler(),
-                MCMCThreads(),
+                ensemble,
                 niters,
                 nchains;
                 initial_state=loadstate(chn1),
             )
-            xval = chn1[@varname(x), iter=1]
-            @test all(i -> chn2[@varname(x), iter=i] == xval, 1:niters)
+            xs = draws_of(chn2, @varname(x))
+            @test all(i -> xs[i, :] == draws_of(chn1, @varname(x))[1, :], 1:niters)
         end
     end
 
@@ -133,12 +126,12 @@ using Turing
         check_gdemo(chn1)
 
         chn1_contd = sample(
-            StableRNG(seed), gdemo_default, alg1, 2_000; initial_state=only(loadstate(chn1))
+            StableRNG(seed), gdemo_default, alg1, 2_000; initial_state=loadstate(chn1)
         )
         check_gdemo(chn1_contd)
 
         chn1_contd2 = sample(
-            StableRNG(seed), gdemo_default, alg1, 2_000; initial_state=only(loadstate(chn1))
+            StableRNG(seed), gdemo_default, alg1, 2_000; initial_state=loadstate(chn1)
         )
         check_gdemo(chn1_contd2)
 
@@ -153,7 +146,7 @@ using Turing
         check_gdemo(chn2)
 
         chn2_contd = sample(
-            StableRNG(seed), gdemo_default, alg2, 2_000; initial_state=only(loadstate(chn2))
+            StableRNG(seed), gdemo_default, alg2, 2_000; initial_state=loadstate(chn2)
         )
         check_gdemo(chn2_contd)
 
@@ -168,7 +161,7 @@ using Turing
         check_gdemo(chn3)
 
         chn3_contd = sample(
-            StableRNG(seed), gdemo_default, alg3, 5_000; initial_state=only(loadstate(chn3))
+            StableRNG(seed), gdemo_default, alg3, 5_000; initial_state=loadstate(chn3)
         )
         check_gdemo(chn3_contd)
     end
@@ -178,16 +171,16 @@ using Turing
 
         @testset "Single-threaded vanilla" begin
             chains = sample(StableRNG(seed), gdemo_d(), Prior(), N)
-            @test chains isa VNChain
-            @test mean(chains[@varname(s)]) ≈ 3 atol = 0.11
-            @test mean(chains[@varname(m)]) ≈ 0 atol = 0.1
+            @test chains isa AbstractMCMC.SamplingOutput
+            @test mean(draws_of(chains, @varname(s))) ≈ 3 atol = 0.11
+            @test mean(draws_of(chains, @varname(m))) ≈ 0 atol = 0.1
         end
 
         @testset "Multi-threaded" begin
             chains = sample(StableRNG(seed), gdemo_d(), Prior(), MCMCThreads(), N, 4)
-            @test chains isa VNChain
-            @test mean(chains[@varname(s)]) ≈ 3 atol = 0.11
-            @test mean(chains[@varname(m)]) ≈ 0 atol = 0.1
+            @test chains isa AbstractMCMC.SamplingOutput
+            @test mean(draws_of(chains, @varname(s))) ≈ 3 atol = 0.11
+            @test mean(draws_of(chains, @varname(m))) ≈ 0 atol = 0.1
         end
 
         @testset "accumulators are set correctly" begin
@@ -201,17 +194,23 @@ using Turing
                 return nothing
             end
             chain = sample(coloneq(), Prior(), N)
-            @test chain isa VNChain
-            @test all(x -> x == 1.0, chain[@varname(z)])
+            @test chain isa AbstractMCMC.SamplingOutput
+            @test all(x -> x == 1.0, draws_of(chain, @varname(z)))
             # And for the same reason we should also make sure that the logp
             # components are correctly calculated.
-            @test isapprox(chain[:logprior], logpdf.(Normal(), chain[@varname(x)]))
             @test isapprox(
-                chain[:loglikelihood], logpdf.(Normal.(chain[@varname(x)]), 10.0)
+                draws_of(chain, :logprior), logpdf.(Normal(), draws_of(chain, @varname(x)))
             )
-            @test isapprox(chain[:logjoint], chain[:logprior] .+ chain[:loglikelihood])
+            @test isapprox(
+                draws_of(chain, :loglikelihood),
+                logpdf.(Normal.(draws_of(chain, @varname(x))), 10.0),
+            )
+            @test isapprox(
+                draws_of(chain, :logjoint),
+                draws_of(chain, :logprior) .+ draws_of(chain, :loglikelihood),
+            )
             # And that the outcome is not influenced by the likelihood
-            @test mean(chain[@varname(x)]) ≈ 0.0 atol = 0.1
+            @test mean(draws_of(chain, @varname(x))) ≈ 0.0 atol = 0.1
         end
 
         @testset "initial_params is ignored out loud, not in silence" begin
@@ -249,19 +248,19 @@ using Turing
                 200;
                 initial_params=DynamicPPL.InitFromParams((x=99.0,)),
             )
-            @test all(<(20), chain[@varname(x)])
+            @test all(<(20), draws_of(chain, @varname(x)))
         end
     end
 
     @testset "chain iteration numbers" begin
         for alg in (Prior(), Emcee(10, 2.0))
             chain = sample(StableRNG(seed), gdemo_default, alg, 10)
-            @test FlexiChains.iter_indices(chain) == 1:10
+            @test chain.iterations == 1:10
 
             chain = sample(
                 StableRNG(seed), gdemo_default, alg, 10; discard_initial=5, thinning=2
             )
-            @test FlexiChains.iter_indices(chain) == range(6; step=2, length=10)
+            @test chain.iterations == range(6; step=2, length=10)
         end
     end
 
@@ -283,8 +282,8 @@ using Turing
         check_numerical(res2, [:y], [0.5]; atol=0.1)
 
         # Check that all xs are 1.
-        @test all(isone, res1[@varname(x)])
-        @test all(isone, res2[@varname(x)])
+        @test all(isone, draws_of(res1, @varname(x)))
+        @test all(isone, draws_of(res2, @varname(x)))
     end
 
     @testset "beta binomial" begin
@@ -438,12 +437,12 @@ using Turing
         # as a statistic (which is the same for all 'iterations'). So we can just pick the
         # first one.
         res_smc = sample(StableRNG(seed), test(), smc, N)
-        @test all(isone, res_smc[@varname(x)])
-        smc_log_normalizing_constant = first(res_smc[:log_normalizing_constant])
+        @test all(isone, draws_of(res_smc, @varname(x)))
+        smc_log_normalizing_constant = first(draws_of(res_smc, :log_normalizing_constant))
         @test smc_log_normalizing_constant ≈ 2 * log(0.5)
 
         res_pg = sample(StableRNG(seed), test(), pg, 100)
-        @test all(isone, res_pg[@varname(x)])
+        @test all(isone, draws_of(res_pg, @varname(x)))
     end
 
     @testset "sample" begin
@@ -664,7 +663,7 @@ using Turing
         end
         # Can't test with HMC/NUTS because some AD backends error on models with no
         # parameters.
-        @test sample(e(), Prior(), 100) isa VNChain
+        @test sample(e(), Prior(), 100) isa AbstractMCMC.SamplingOutput
     end
 
     @testset "fix_transforms" begin

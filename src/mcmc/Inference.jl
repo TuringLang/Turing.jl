@@ -16,7 +16,6 @@ using DynamicPPL:
     Model,
     DefaultContext
 using Distributions, Libtask, Bijectors
-using FlexiChains: FlexiChains, VNChain
 using LinearAlgebra
 using ..Turing: Turing
 using StatsFuns: logsumexp
@@ -58,18 +57,28 @@ export Hamiltonian,
     init_strategy,
     loadstate
 
-const DEFAULT_CHAIN_TYPE = VNChain
+const DEFAULT_CHAIN_TYPE = SamplingOutput
 
 """
-    Turing.loadstate(chain::FlexiChain{<:VarName})
+    loadstate(output::AbstractMCMC.SamplingOutput)
 
-Extracts the last sampler state from a `FlexiChain`. This is the same function as 
-[`FlexiChains.last_sampler_state`](@ref).
+Return the final sampler state saved in `output`.
 
-$(FlexiChains._INITIAL_STATE_DOCSTRING)
+For one chain, return its state; for several chains, return a vector with one state per
+chain. Each `Emcee` ensemble has one state shared by its walker columns. Resume with
+`sample(...; initial_state=loadstate(output))`.
+
+The states are saved only by `sample(...; save_state=true)`; throw an `ArgumentError` if
+any chain lacks one.
 """
-function loadstate(chain::VNChain)
-    return FlexiChains.last_sampler_state(chain)
+function loadstate(output::SamplingOutput)
+    any(ismissing, output.sampler_states) && throw(
+        ArgumentError(
+            "the output does not contain the final state of the sampler; to save the final state you must sample with `save_state=true`",
+        ),
+    )
+    states = output.sampler_states
+    return length(states) == 1 ? only(states) : _emcee_states(states)
 end
 
 """
@@ -82,7 +91,7 @@ To save the final state of the sampler, you must use `sample(...; save_state=tru
 argument was not used during sampling, calling `loadstate` will throw an error.
 """
 function loadstate(chain::AbstractMCMC.AbstractChains)
-    # Unsupported without `info` (as for `SamplingOutput`): throw as if no method matched.
+    # Unsupported without `info`: throw as if no method matched.
     hasproperty(chain, :info) || throw(MethodError(loadstate, (chain,)))
     if !haskey(chain.info, :samplerstate)
         throw(
@@ -91,7 +100,17 @@ function loadstate(chain::AbstractMCMC.AbstractChains)
             ),
         )
     end
-    return chain.info[:samplerstate]
+    return _emcee_states(chain.info[:samplerstate])
+end
+
+function _emcee_states(states)
+    # Every walker column of one ensemble holds the same `EmceeState`, and `unique` separates
+    # ensembles by identity; other samplers' equal states may belong to distinct chains.
+    if states isa AbstractVector && length(states) > 1 && all(s -> s isa EmceeState, states)
+        states = unique(states)
+        return length(states) == 1 ? only(states) : states
+    end
+    return states
 end
 
 include("abstractmcmc.jl")

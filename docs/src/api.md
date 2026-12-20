@@ -53,7 +53,11 @@ even though [`Prior()`](@ref) is actually defined in the `Turing.Inference` modu
 | `MCMCDistributed` | [`AbstractMCMC.MCMCDistributed`](@extref)                                 | Run MCMC using multiple processes   |
 | `MCMCSerial`      | [`AbstractMCMC.MCMCSerial`](@extref)                                      | Run MCMC using without parallelism  |
 | `loadstate`       | [`Turing.Inference.loadstate`](@ref)                                      | Load saved state from an MCMC chain |
-| `VNChain`         | n/a                                                                       | Alias for `FlexiChain{VarName}`     |
+
+`sample` returns an `AbstractMCMC.SamplingOutput` holding every chain's draws. For
+diagnostics and plots, sample with `chain_type=MCMCChains.Chains2` or convert with
+`MCMCChains.Chains(output)`, or sample with `chain_type=InferenceData` for ArviZ. With
+FlexiChains 0.6 loaded, `chain_type=VNChain` also works.
 
 ### Samplers
 

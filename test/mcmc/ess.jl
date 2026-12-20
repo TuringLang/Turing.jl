@@ -1,7 +1,7 @@
 module ESSTests
 
 using ..Models: MoGtest, MoGtest_default, gdemo, gdemo_default
-using ..NumericalTests: check_MoGtest_default, check_numerical, check_gdemo
+using ..NumericalTests: check_MoGtest_default, check_numerical, check_gdemo, draws_of
 using ..SamplerTestUtils: test_rng_respected, test_sampler_analytical
 using Distributions: Normal, sample
 using DynamicPPL: DynamicPPL
@@ -122,12 +122,12 @@ using Turing
         chn1 = sample(StableRNG(23), xy(), spl_xy, num_samples)
         chn2 = sample(StableRNG(23), x12(), spl_x, num_samples)
 
-        @test chn1[@varname(z)] == chn2[@varname(z)]
-        @test chn1[@varname(x)] == chn2[@varname(x[1])]
-        @test chn1[@varname(y)] == chn2[@varname(x[2])]
-        @test mean(chn1[@varname(z)]) ≈ mean(zdist) atol = 0.05
-        @test mean(chn1[@varname(x)]) ≈ mean(zdist) atol = 0.05
-        @test mean(chn1[@varname(y)]) ≈ mean(ydist) atol = 0.1
+        @test draws_of(chn1, @varname(z)) == draws_of(chn2, @varname(z))
+        @test draws_of(chn1, @varname(x)) == draws_of(chn2, @varname(x[1]))
+        @test draws_of(chn1, @varname(y)) == draws_of(chn2, @varname(x[2]))
+        @test mean(draws_of(chn1, @varname(z))) ≈ mean(zdist) atol = 0.05
+        @test mean(draws_of(chn1, @varname(x))) ≈ mean(zdist) atol = 0.05
+        @test mean(draws_of(chn1, @varname(y))) ≈ mean(ydist) atol = 0.1
     end
 end
 

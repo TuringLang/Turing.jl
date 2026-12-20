@@ -3,15 +3,27 @@ module NumericalTests
 using Distributions
 using Test: @test, @testset
 using Turing: @varname
+using AbstractPPL: VarName
 using HypothesisTests: HypothesisTests
 
 export check_MoGtest_default,
     check_MoGtest_default_z_vector, check_dist_numerical, check_gdemo, check_numerical
 
+"""
+    draws_of(output, name)
+
+Return the iterations × chains matrix of `name` in `output`'s draws: the parameter `name`
+for a `VarName`, the statistic `name` for a `Symbol`. Draws without `name` give `missing`.
+"""
+function draws_of(output, vn::VarName)
+    return map(d -> haskey(d.params, vn) ? d.params[vn] : missing, output.samples)
+end
+draws_of(output, stat::Symbol) = map(d -> get(d.stats, stat, missing), output.samples)
+
 # Helper function for numerical tests
 function check_numerical(chain, varnames::Vector, exact_vals::Vector; atol=0.2, rtol=0.0)
     for (vn, val) in zip(varnames, exact_vals)
-        E = val isa Real ? mean(chain[vn]) : vec(mean(chain[vn]; dims=1))
+        E = mean(draws_of(chain, vn isa Symbol ? VarName{vn}() : vn))
         @info (varname=vn, exact=val, evaluated=E)
         @test E ≈ val atol = atol rtol = rtol
     end

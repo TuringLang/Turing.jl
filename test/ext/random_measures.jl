@@ -1,5 +1,6 @@
 module RandomMeasuresTests
 
+using AbstractMCMC: AbstractMCMC
 using Distributions: Normal, logpdf, sample
 using Random: randn
 using StableRNGs: StableRNG
@@ -71,7 +72,7 @@ using .TuringDistributionsExt:
         data = (data .- mean(data)) ./ std(data)
 
         chain = sample(StableRNG(2), infinite_gmm(data), SMC(), 500)
-        @test chain isa VNChain
+        @test chain isa AbstractMCMC.SamplingOutput
     end
 end
 

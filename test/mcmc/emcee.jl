@@ -1,13 +1,12 @@
 module EmceeTests
 
 using ..Models: gdemo_default
-using ..NumericalTests: check_gdemo
+using ..NumericalTests: check_gdemo, draws_of
 using AbstractMCMC: SamplingOutput
 using Distributions: sample
 using DynamicPPL: DynamicPPL
 using Random: Random, Xoshiro
 using StableRNGs: StableRNG
-using FlexiChains: FlexiChains
 using LinearAlgebra: I
 using MCMCChains: MCMCChains
 using Test: @test, @test_throws, @testset
@@ -39,7 +38,7 @@ using Turing
         chain1 = sample(rng1, gdemo_default, spl, 1)
         rng2 = Xoshiro(1234)
         chain2 = sample(rng2, gdemo_default, spl, 1)
-        @test FlexiChains.has_same_data(chain1, chain2)
+        @test chain1.samples == chain2.samples
 
         initial_nt = DynamicPPL.InitFromParams((s=2.0, m=1.0))
         # Initial parameters have to be specified for every walker
@@ -50,8 +49,20 @@ using Turing
 
         # Initial parameters
         chain = sample(gdemo_default, spl, 1; initial_params=fill(initial_nt, nwalkers))
-        @test chain[:s] == fill(2.0, 1, nwalkers)
-        @test chain[:m] == fill(1.0, 1, nwalkers)
+        @test draws_of(chain, @varname(s)) == fill(2.0, 1, nwalkers)
+        @test draws_of(chain, @varname(m)) == fill(1.0, 1, nwalkers)
+    end
+
+    @testset "save/resume" for chain_type in (SamplingOutput, MCMCChains.Chains)
+        # Every walker column saves its ensemble's state; `loadstate` gives one per ensemble.
+        spl = Emcee(4)
+        output = sample(gdemo_default, spl, 5; save_state=true, chain_type)
+        @test size(sample(gdemo_default, spl, 5; initial_state=loadstate(output))) == (5, 4)
+        output = sample(gdemo_default, spl, MCMCSerial(), 5, 2; save_state=true, chain_type)
+        resumed = sample(
+            gdemo_default, spl, MCMCSerial(), 5, 2; initial_state=loadstate(output)
+        )
+        @test size(resumed) == (5, 8)
     end
 
     @testset "chain_type" begin
