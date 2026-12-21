@@ -241,6 +241,33 @@ function AbstractMCMC.step(
     return transition, state
 end
 
+# `AHMC.transition(rng, h, κ::HMCKernel, z)` calls `AHMC.refresh`, which rebuilds the
+# phasepoint via `AHMC.phasepoint(h, z.θ, r)` without forwarding `ℓπ=z.ℓπ` and therefore
+# recomputes the log-density and gradient at the unchanged position `z.θ`. For Euclidean
+# metrics with Gaussian kinetic energy, `z.ℓπ` depends only on `z.θ` (not on momentum or
+# metric updates from adaptation), so reusing `z.ℓπ` saves one gradient evaluation per step.
+# `gibbs_update_state!!` rebuilds `z` under the newly conditioned Hamiltonian so `z.ℓπ` is
+# never stale across Gibbs sweeps.
+function _ahmc_transition(
+    rng::Random.AbstractRNG,
+    hamiltonian::AHMC.Hamiltonian,
+    kernel::AHMC.HMCKernel,
+    z::AHMC.PhasePoint,
+)
+    if (
+        kernel.refreshment isa AHMC.FullMomentumRefreshment &&
+        kernel.τ.integrator isa AHMC.Leapfrog &&
+        hamiltonian.kinetic isa AHMC.GaussianKinetic &&
+        hamiltonian.metric isa
+        Union{AHMC.UnitEuclideanMetric,AHMC.DiagEuclideanMetric,AHMC.DenseEuclideanMetric}
+    )
+        r = AHMC.rand_momentum(rng, hamiltonian.metric, hamiltonian.kinetic, z.θ)
+        z_ref = AHMC.phasepoint(hamiltonian, z.θ, r; ℓπ=z.ℓπ)
+        return AHMC.transition(rng, hamiltonian, kernel.τ, z_ref)
+    end
+    return AHMC.transition(rng, hamiltonian, kernel, z)
+end
+
 function AbstractMCMC.step(
     rng::Random.AbstractRNG,
     model::DynamicPPL.Model,
@@ -256,7 +283,7 @@ function AbstractMCMC.step(
     # Compute transition.
     hamiltonian = state.hamiltonian
     z = state.z
-    t = AHMC.transition(rng, hamiltonian, state.kernel, z)
+    t = _ahmc_transition(rng, hamiltonian, state.kernel, z)
 
     # Adaptation
     i = state.i + 1
@@ -547,20 +574,11 @@ function gibbs_update_state!!(
     lp_func = Base.Fix1(LogDensityProblems.logdensity, new_ldf)
     lp_grad_func = Base.Fix1(LogDensityProblems.logdensity_and_gradient, new_ldf)
     new_hamiltonian = AHMC.Hamiltonian(metric, lp_func, lp_grad_func)
-    # We also need to update the position variables in the PhasePoint. Writing into a copy
-    # keeps the cached `ℓπ` and gradient at the previous conditioning's values, which is safe
-    # only because `AHMC.transition` rebuilds the phasepoint from `new_hamiltonian` before
-    # using it, under `FullMomentumRefreshment`; a kernel that trusted the incoming `z.ℓπ`
-    # would start from a log-density computed under the old conditioning. It also cannot
-    # absorb a change of length, so a block whose dimension moved gets one built from scratch
-    # instead, correct by construction at the cost of one gradient.
-    new_z = if length(new_params) == length(state.z.θ)
-        z = deepcopy(state.z)
-        z.θ .= new_params
-        z
-    else
-        AHMC.phasepoint(new_hamiltonian, new_params, zero(new_params))
-    end
+    # Rebuild the phasepoint under `new_hamiltonian` so `new_z.ℓπ` reflects the newly
+    # conditioned model. `_ahmc_transition` reuses `z.ℓπ` during momentum refreshment, so
+    # `new_z.ℓπ` must already be computed for `new_hamiltonian` (and this handles blocks
+    # whose dimension changed uniformly).
+    new_z = AHMC.phasepoint(new_hamiltonian, new_params, zero(new_params))
     return HMCState(
         state.i, state.kernel, new_hamiltonian, new_z, state.adaptor, new_ldf, state.stat
     )

@@ -338,6 +338,53 @@ using Turing
             @test_throws ArgumentError sample(discrete_model(), spl, 10)
         end
     end
+
+    @testset "momentum refreshment reuses cached log-density and gradient" begin
+        @model function counted(counter)
+            x ~ Normal()
+            counter[] += 1
+            return nothing
+        end
+
+        # Static HMC with `n_leapfrog = 3`: each transition should evaluate the gradient
+        # exactly `n_leapfrog` times (not `n_leapfrog + 1` with a redundant refresh eval).
+        counter = Ref(0)
+        m = counted(counter)
+        rng = StableRNG(123)
+        spl = HMC(0.1, 3)
+        _, st = AbstractMCMC.step(
+            rng, m, spl; initial_params=InitFromUniform(), discard_sample=true
+        )
+        counter[] = 0
+        for _ in 1:10
+            _, st = AbstractMCMC.step(rng, m, spl, st; discard_sample=true)
+        end
+        @test counter[] == 30
+
+        # In Gibbs, conditioning changes between sweeps so `gibbs_update_state!!` must
+        # recompute `z.ℓπ` under the updated conditional model rather than reusing a stale value.
+        @model function two_normal()
+            x ~ Normal()
+            return y ~ Normal(x, 1.0)
+        end
+        gibbs_model = two_normal()
+        _, hmc_st = AbstractMCMC.step(
+            StableRNG(1),
+            DynamicPPL.condition(gibbs_model, (; y=0.0)),
+            HMC(0.1, 2);
+            initial_params=InitFromParams((; x=0.5)),
+        )
+        updated_st = Turing.Inference.gibbs_update_state!!(
+            HMC(0.1, 2),
+            hmc_st,
+            DynamicPPL.condition(gibbs_model, (; y=5.0)),
+            DynamicPPL.VarNamedTuple(; x=0.5, y=5.0),
+        )
+        expected_lp = logpdf(Normal(), 0.5) + logpdf(Normal(0.5, 1.0), 5.0)
+        @test updated_st.z.ℓπ.value ≈ expected_lp
+        # `∂H∂θ` stores `(-∇logp)` as `z.ℓπ.gradient`; for x=0.5, y=5.0, ∇logp = -x + (y - x) = 4.0.
+        @test updated_st.z.ℓπ.gradient ≈ [-4.0]
+    end
 end
 
 end
