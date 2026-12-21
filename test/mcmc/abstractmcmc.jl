@@ -257,4 +257,42 @@ end
     )
 end
 
+@testset "final state and callback capture" begin
+    @model f() = x ~ Normal()
+    model = f()
+
+    seen = Int[]
+    cb = (rng, m, spl, sample, state, i; kwargs...) -> push!(seen, i)
+    chn = sample(
+        Xoshiro(1),
+        model,
+        HMC(0.1, 2),
+        5;
+        discard_initial=2,
+        thinning=2,
+        save_state=true,
+        callback=cb,
+        progress=false,
+    )
+    @test seen == [1, 2, 3, 4, 5]
+    st = only(loadstate(chn))
+    # 1 initial step + 2 discarded + 4*2 thinned steps = 10 transitions after step 0.
+    @test st.i == 10
+
+    seen_isdone = Int[]
+    cb_isdone = (rng, m, spl, sample, state, i; kwargs...) -> push!(seen_isdone, i)
+    isdone = (rng, m, spl, samples, state, i; kwargs...) -> i > 4
+    chn_isdone = sample(
+        Xoshiro(1),
+        model,
+        HMC(0.1, 2),
+        isdone;
+        save_state=true,
+        callback=cb_isdone,
+        progress=false,
+    )
+    @test seen_isdone == [1, 2, 3, 4]
+    @test only(loadstate(chn_isdone)).i == 3
+end
+
 end # module

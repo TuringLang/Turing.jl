@@ -128,13 +128,30 @@ post_sample_hook(chain, ::AbstractSampler; kwargs...) = nothing
 warn_divergences(output, ::AbstractSampler; verbose) = nothing
 
 # A bundler takes the final state, which `SamplingOutput` keeps only under `save_state=true`;
-# the last callback gets it with the bundler's keywords.
+# the last callback gets it with the bundler's keywords. For a fixed `N::Integer`, only the
+# final kept draw (`i == N`) needs to be stored, avoiding boxing `state` and `kwargs` on
+# every iteration.
 function mcmcsample_and_bundle(rng, model, spl, N; chain_type, callback=nothing, kwargs...)
-    final = Ref{Any}()
-    function capture(rng, model, spl, sample, state, i; kwargs...)
-        final[] = (state, kwargs)
-        callback === nothing || callback(rng, model, spl, sample, state, i; kwargs...)
-        return nothing
+    final_state = Ref{Any}()
+    final_kwargs = Ref{Any}()
+    capture = if N isa Integer
+        function (rng, model, spl, sample, state, i; kwargs...)
+            if i == N
+                final_state[] = state
+                final_kwargs[] = kwargs
+            end
+            callback === nothing ||
+                callback(rng, model, spl, sample, state, i; kwargs...)
+            return nothing
+        end
+    else
+        function (rng, model, spl, sample, state, i; kwargs...)
+            final_state[] = state
+            isassigned(final_kwargs) || (final_kwargs[] = kwargs)
+            callback === nothing ||
+                callback(rng, model, spl, sample, state, i; kwargs...)
+            return nothing
+        end
     end
     direct = chain_type <: SamplingOutput
     output = AbstractMCMC.mcmcsample(
@@ -154,8 +171,7 @@ function mcmcsample_and_bundle(rng, model, spl, N; chain_type, callback=nothing,
     )
     warn_divergences(output, spl; verbose=kwargs[:verbose])
     direct && return output
-    state, bundle_kwargs = final[]
-    return bundle_output(output, model, spl, state, chain_type; bundle_kwargs...)
+    return bundle_output(output, model, spl, final_state[], chain_type; final_kwargs[]...)
 end
 
 function bundle_output(output::SamplingOutput, model, spl, state, chain_type; kwargs...)
