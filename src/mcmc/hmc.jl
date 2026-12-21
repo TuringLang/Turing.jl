@@ -20,10 +20,40 @@ struct HMCState{
     hamiltonian::THam
     z::PhType
     adaptor::TAdapt
-    ldf::L
+    # Box `ldf` behind a reference so `HMCState` and `AHMC.Hamiltonian` (whose log-density
+    # closures also reference it) stay small when passed and returned by value every step.
+    # The reference is never mutated; Gibbs creates a fresh `Ref(new_ldf)` on state update.
+    _ldf::Base.RefValue{L}
     # Statistics of the last step, kept so that they survive Gibbs, which drops component
     # transitions (see `gibbs_get_stats`).
     stat::S
+end
+
+function HMCState(
+    i::Int,
+    kernel::AHMC.HMCKernel,
+    hamiltonian::AHMC.Hamiltonian,
+    z::AHMC.PhasePoint,
+    adaptor::AHMC.Adaptation.AbstractAdaptor,
+    ldf::DynamicPPL.LogDensityFunction,
+    stat::NamedTuple,
+)
+    return HMCState(i, kernel, hamiltonian, z, adaptor, Ref(ldf), stat)
+end
+
+Base.propertynames(::HMCState) = (:i, :kernel, :hamiltonian, :z, :adaptor, :ldf, :stat)
+@inline function Base.getproperty(state::HMCState, name::Symbol)
+    if name === :ldf
+        return getfield(state, :_ldf)[]
+    end
+    return getfield(state, name)
+end
+
+@inline function _ldf_logdensity(ldf_ref::Base.RefValue, x)
+    return LogDensityProblems.logdensity(ldf_ref[], x)
+end
+@inline function _ldf_logdensity_and_gradient(ldf_ref::Base.RefValue, x)
+    return LogDensityProblems.logdensity_and_gradient(ldf_ref[], x)
 end
 
 ###
@@ -211,8 +241,9 @@ function AbstractMCMC.step(
     # And a Hamiltonian
     metricT = getmetricT(spl)
     metric = metricT(LogDensityProblems.dimension(ldf))
-    lp_func = Base.Fix1(LogDensityProblems.logdensity, ldf)
-    lp_grad_func = Base.Fix1(LogDensityProblems.logdensity_and_gradient, ldf)
+    ldf_ref = Ref(ldf)
+    lp_func = Base.Fix1(_ldf_logdensity, ldf_ref)
+    lp_grad_func = Base.Fix1(_ldf_logdensity_and_gradient, ldf_ref)
     hamiltonian = AHMC.Hamiltonian(metric, lp_func, lp_grad_func)
 
     # Find initial values
@@ -236,7 +267,7 @@ function AbstractMCMC.step(
         DynamicPPL.ParamsWithStats(theta, ldf, NamedTuple())
     end
 
-    state = HMCState(0, kernel, hamiltonian, z, adaptor, ldf, NamedTuple())
+    state = HMCState(0, kernel, hamiltonian, z, adaptor, ldf_ref, NamedTuple())
 
     return transition, state
 end
@@ -280,7 +311,9 @@ function AbstractMCMC.step(
     else
         DynamicPPL.ParamsWithStats(t.z.θ, state.ldf, t.stat)
     end
-    newstate = HMCState(i, kernel, hamiltonian, t.z, state.adaptor, state.ldf, t.stat)
+    newstate = HMCState(
+        i, kernel, hamiltonian, t.z, state.adaptor, getfield(state, :_ldf), t.stat
+    )
 
     return transition, newstate
 end
@@ -544,8 +577,9 @@ function gibbs_update_state!!(
     new_ldf, new_params, _ = gibbs_recompute_ldf_and_params(state.ldf, model, global_vals)
     # Update the Hamiltonian (because that depends on the LDF).
     metric = gen_metric(LogDensityProblems.dimension(new_ldf), spl, state)
-    lp_func = Base.Fix1(LogDensityProblems.logdensity, new_ldf)
-    lp_grad_func = Base.Fix1(LogDensityProblems.logdensity_and_gradient, new_ldf)
+    new_ldf_ref = Ref(new_ldf)
+    lp_func = Base.Fix1(_ldf_logdensity, new_ldf_ref)
+    lp_grad_func = Base.Fix1(_ldf_logdensity_and_gradient, new_ldf_ref)
     new_hamiltonian = AHMC.Hamiltonian(metric, lp_func, lp_grad_func)
     # We also need to update the position variables in the PhasePoint. Writing into a copy
     # keeps the cached `ℓπ` and gradient at the previous conditioning's values, which is safe
@@ -562,7 +596,13 @@ function gibbs_update_state!!(
         AHMC.phasepoint(new_hamiltonian, new_params, zero(new_params))
     end
     return HMCState(
-        state.i, state.kernel, new_hamiltonian, new_z, state.adaptor, new_ldf, state.stat
+        state.i,
+        state.kernel,
+        new_hamiltonian,
+        new_z,
+        state.adaptor,
+        new_ldf_ref,
+        state.stat,
     )
 end
 
