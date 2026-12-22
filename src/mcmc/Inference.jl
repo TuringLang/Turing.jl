@@ -67,6 +67,9 @@ Return the final sampler state saved in `output`.
 For one chain, return its state; for several chains, return a vector with one state per
 chain. Each `Emcee` ensemble has one state shared by its walker columns. Resume with
 `sample(...; initial_state=loadstate(output))`.
+If a sampler's state is itself an array, wrap it as `[loadstate(output)]` to resume a
+one-chain run with `MCMCSerial` or `MCMCThreads`, which would otherwise read it as one state
+per chain.
 
 The states are saved only by `sample(...; save_state=true)`; throw an `ArgumentError` if
 any chain lacks one.
