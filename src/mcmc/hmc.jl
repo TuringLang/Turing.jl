@@ -20,8 +20,7 @@ struct HMCState{
     hamiltonian::THam
     z::PhType
     adaptor::TAdapt
-    # Boxed, as in the `Hamiltonian`'s closures: a `LogDensityFunction` holds its model and
-    # AD preparation inline, and the sampling loop copies the state several times a step.
+    # Shared with the Hamiltonian's closures, so copying the state never copies the LDF.
     ldf::Base.RefValue{L}
     # Statistics of the last step, kept so that they survive Gibbs, which drops component
     # transitions (see `gibbs_get_stats`).
@@ -213,9 +212,9 @@ function AbstractMCMC.step(
     # And a Hamiltonian
     metricT = getmetricT(spl)
     metric = metricT(LogDensityProblems.dimension(ldf))
-    ref = Ref(ldf)
-    lp_func = x -> LogDensityProblems.logdensity(ref[], x)
-    lp_grad_func = x -> LogDensityProblems.logdensity_and_gradient(ref[], x)
+    ldf_ref = Ref(ldf)
+    lp_func = x -> LogDensityProblems.logdensity(ldf_ref[], x)
+    lp_grad_func = x -> LogDensityProblems.logdensity_and_gradient(ldf_ref[], x)
     hamiltonian = AHMC.Hamiltonian(metric, lp_func, lp_grad_func)
 
     # Find initial values
@@ -239,7 +238,7 @@ function AbstractMCMC.step(
         DynamicPPL.ParamsWithStats(theta, ldf, NamedTuple())
     end
 
-    state = HMCState(0, kernel, hamiltonian, z, adaptor, ref, NamedTuple())
+    state = HMCState(0, kernel, hamiltonian, z, adaptor, ldf_ref, NamedTuple())
 
     return transition, state
 end
@@ -547,9 +546,9 @@ function gibbs_update_state!!(
     new_ldf, new_params, _ = gibbs_recompute_ldf_and_params(state.ldf[], model, global_vals)
     # Update the Hamiltonian (because that depends on the LDF).
     metric = gen_metric(LogDensityProblems.dimension(new_ldf), spl, state)
-    ref = Ref(new_ldf)
-    lp_func = x -> LogDensityProblems.logdensity(ref[], x)
-    lp_grad_func = x -> LogDensityProblems.logdensity_and_gradient(ref[], x)
+    ldf_ref = Ref(new_ldf)
+    lp_func = x -> LogDensityProblems.logdensity(ldf_ref[], x)
+    lp_grad_func = x -> LogDensityProblems.logdensity_and_gradient(ldf_ref[], x)
     new_hamiltonian = AHMC.Hamiltonian(metric, lp_func, lp_grad_func)
     # We also need to update the position variables in the PhasePoint. Writing into a copy
     # keeps the cached `ℓπ` and gradient at the previous conditioning's values, which is safe
@@ -566,7 +565,7 @@ function gibbs_update_state!!(
         AHMC.phasepoint(new_hamiltonian, new_params, zero(new_params))
     end
     return HMCState(
-        state.i, state.kernel, new_hamiltonian, new_z, state.adaptor, ref, state.stat
+        state.i, state.kernel, new_hamiltonian, new_z, state.adaptor, ldf_ref, state.stat
     )
 end
 
