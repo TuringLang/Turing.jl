@@ -554,7 +554,8 @@ function gibbs_update_state!!(
     lp_func = x -> LogDensityProblems.logdensity(ldf_ref[], x)
     lp_grad_func = x -> LogDensityProblems.logdensity_and_gradient(ldf_ref[], x)
     new_hamiltonian = AHMC.Hamiltonian(metric, lp_func, lp_grad_func)
-    # Reconditioning changes the target even when the position is unchanged.
+    # `step` reuses `z.ℓπ`, so rebuild it: conditioning changes the target even when
+    # `z.θ` is unchanged.
     new_z = AHMC.phasepoint(new_hamiltonian, new_params, zero(new_params))
     return HMCState(
         state.i, state.kernel, new_hamiltonian, new_z, state.adaptor, ldf_ref, state.stat
