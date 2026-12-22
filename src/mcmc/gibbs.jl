@@ -364,9 +364,8 @@ end
 Shared helper that is used in `gibbs_update_state!!` for any sampler that uses a
 LogDensityFunction.
 
-Creates a new `LogDensityFunction` from the newly conditioned `model`, then reevaluates the
-model to obtain the correct vectorised parameters corresponding to the raw values in
-`global_vals`.
+Creates a new `LogDensityFunction` from the newly conditioned `model`, and the vectorised
+parameters corresponding to the raw values in `global_vals`, in one model evaluation.
 
 If extra information is needed (e.g. log-probabilities), `extra_accs` can be used to pass in
 other accumulators to be used in the same model evaluation, to avoid having to recompute
@@ -395,31 +394,15 @@ function gibbs_recompute_ldf_and_params(
     # `InitFromParams` with no fallback draws nothing, so this consumes no randomness -- unlike
     # building the layout through the `transform_strategy` constructor, which draws from the
     # prior with whatever the default rng happens to be.
-    probe = DynamicPPL.OnlyAccsVarInfo(DynamicPPL.VectorValueAccumulator())
-    _, probe = DynamicPPL.init!!(model, probe, init_strategy, old_ldf.transform_strategy)
+    accs = DynamicPPL.OnlyAccsVarInfo(DynamicPPL.VectorValueAccumulator(), extra_accs...)
+    _, accs = DynamicPPL.init!!(model, accs, init_strategy, old_ldf.transform_strategy)
     # A new variable falls through a frozen transform strategy's fallback. Mixing linked and
     # unlinked variables is valid because each density is evaluated in its chosen space.
-    # Build without `adtype` so a taped backend is prepared only at the current parameters.
+    # `accs` holds the current values, so a taped backend is prepared at them.
     new_ldf = DynamicPPL.LogDensityFunction(
-        model, DynamicPPL.get_logdensity_callable(old_ldf), probe; adtype=nothing
+        model, DynamicPPL.get_logdensity_callable(old_ldf), accs; adtype=old_ldf.adtype
     )
-    accs = DynamicPPL.OnlyAccsVarInfo(
-        DynamicPPL.VectorParamAccumulator(new_ldf), extra_accs...
-    )
-    _, accs = DynamicPPL.init!!(
-        new_ldf.model, accs, init_strategy, new_ldf.transform_strategy
-    )
-    new_params = DynamicPPL.get_vector_params(accs)
-    if old_ldf.adtype !== nothing
-        # The layout comes from `new_ldf`, which was rebuilt at the block's current shape.
-        new_ldf = DynamicPPL.LogDensityFunction(
-            model,
-            DynamicPPL.get_logdensity_callable(old_ldf),
-            DynamicPPL.get_all_ranges_and_transforms(new_ldf),
-            new_params;
-            adtype=old_ldf.adtype,
-        )
-    end
+    new_params = copy(DynamicPPL.get_sample_input_vector(new_ldf))
     return new_ldf, new_params, accs
 end
 
