@@ -364,9 +364,8 @@ end
 Shared helper that is used in `gibbs_update_state!!` for any sampler that uses a
 LogDensityFunction.
 
-Creates a new `LogDensityFunction` from the newly conditioned `model`, then reevaluates the
-model to obtain the correct vectorised parameters corresponding to the raw values in
-`global_vals`.
+Creates a new `LogDensityFunction` from the newly conditioned `model`, and the vectorised
+parameters corresponding to the raw values in `global_vals`, in one model evaluation.
 
 If extra information is needed (e.g. log-probabilities), `extra_accs` can be used to pass in
 other accumulators to be used in the same model evaluation, to avoid having to recompute
@@ -391,18 +390,15 @@ function gibbs_recompute_ldf_and_params(
     extra_accs::Tuple{Vararg{DynamicPPL.AbstractAccumulator}}=(),
 )
     init_strategy = DynamicPPL.InitFromParams(global_vals, nothing)
-    # Establish the layout and vectorised parameters the newly conditioned model actually has
-    # at the current values in a single evaluation. `InitFromParams` with no fallback draws
-    # nothing, so this consumes no randomness -- unlike building the layout through the
-    # `transform_strategy` constructor, which draws from the prior with whatever the default
-    # rng happens to be.
+    # Establish the layout the newly conditioned model actually has, at the current values.
+    # `InitFromParams` with no fallback draws nothing, so this consumes no randomness -- unlike
+    # building the layout through the `transform_strategy` constructor, which draws from the
+    # prior with whatever the default rng happens to be.
     accs = DynamicPPL.OnlyAccsVarInfo(DynamicPPL.VectorValueAccumulator(), extra_accs...)
     _, accs = DynamicPPL.init!!(model, accs, init_strategy, old_ldf.transform_strategy)
     # A new variable falls through a frozen transform strategy's fallback. Mixing linked and
     # unlinked variables is valid because each density is evaluated in its chosen space.
-    # Because `accs` was already evaluated at `global_vals`, the sample input vector built by
-    # `LogDensityFunction` is the vectorised current parameters, so a taped backend is
-    # prepared directly at the current values without a second model evaluation.
+    # `accs` holds the current values, so a taped backend is prepared at them.
     new_ldf = DynamicPPL.LogDensityFunction(
         model, DynamicPPL.get_logdensity_callable(old_ldf), accs; adtype=old_ldf.adtype
     )

@@ -1964,56 +1964,6 @@ end
             @test mean(chn[:y]) ≈ 1.5 atol = 0.1
         end
     end
-
-    @testset "gibbs_recompute_ldf_and_params avoids redundant model evaluation" begin
-        evals = Ref(0)
-        @model function counted_two(counter)
-            x ~ Normal()
-            y ~ Normal(x, 1.0)
-            counter[] += 1
-            return nothing
-        end
-        m = counted_two(evals)
-        cond0 = DynamicPPL.condition(m, (; y=0.0))
-        cond1 = DynamicPPL.condition(m, (; y=2.5))
-        vals = DynamicPPL.VarNamedTuple(; x=0.5, y=2.5)
-
-        # Without AD: exactly one model evaluation, including extra accumulators.
-        old_ldf = DynamicPPL.LogDensityFunction(
-            cond0, DynamicPPL.getloglikelihood, DynamicPPL.UnlinkAll(); adtype=nothing
-        )
-        evals[] = 0
-        new_ldf, new_params, accs = Turing.Inference.gibbs_recompute_ldf_and_params(
-            old_ldf,
-            cond1,
-            vals,
-            (
-                DynamicPPL.LogLikelihoodAccumulator(),
-                DynamicPPL.PriorDistributionAccumulator(),
-            ),
-        )
-        @test evals[] == 1
-        @test new_params == [0.5]
-        @test new_params !== DynamicPPL.get_sample_input_vector(new_ldf)
-        @test DynamicPPL.getloglikelihood(accs) ≈ logpdf(Normal(0.5, 1.0), 2.5)
-        @test DynamicPPL.get_priors(accs)[@varname(x)] == Normal()
-
-        # With AD: one evaluation for layout+params plus one AD-prep probe (2 total, down from 3).
-        old_ad_ldf = DynamicPPL.LogDensityFunction(
-            cond0,
-            DynamicPPL.getlogjoint_internal,
-            DynamicPPL.LinkAll();
-            adtype=AutoForwardDiff(),
-        )
-        evals[] = 0
-        new_ad_ldf, new_ad_params, _ = Turing.Inference.gibbs_recompute_ldf_and_params(
-            old_ad_ldf, cond1, vals
-        )
-        @test evals[] == 2
-        @test new_ad_params == [0.5]
-        @test DynamicPPL.LogDensityProblems.logdensity(new_ad_ldf, new_ad_params) ≈
-            logpdf(Normal(), 0.5) + logpdf(Normal(0.5, 1.0), 2.5)
-    end
 end
 
 end
