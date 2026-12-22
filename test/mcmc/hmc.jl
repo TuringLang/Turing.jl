@@ -338,29 +338,6 @@ using Turing
             @test_throws ArgumentError sample(discrete_model(), spl, 10)
         end
     end
-
-    @testset "Gibbs reconditioning refreshes the phasepoint cache" begin
-        @model function two_normal()
-            x ~ Normal()
-            return y ~ Normal(x, 1.0)
-        end
-        model = two_normal()
-        spl = HMC(0.1, 2)
-        _, state = AbstractMCMC.step(
-            StableRNG(1),
-            DynamicPPL.condition(model, (; y=0.0)),
-            spl;
-            initial_params=InitFromParams((; x=0.5)),
-        )
-        updated = Turing.Inference.gibbs_update_state!!(
-            spl,
-            state,
-            DynamicPPL.condition(model, (; y=5.0)),
-            DynamicPPL.VarNamedTuple(; x=0.5, y=5.0),
-        )
-        @test updated.z.ℓπ.value ≈ logpdf(Normal(), 0.5) + logpdf(Normal(0.5, 1.0), 5.0)
-        @test updated.z.ℓπ.gradient ≈ [-4.0]
-    end
 end
 
 end

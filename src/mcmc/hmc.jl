@@ -258,7 +258,8 @@ function AbstractMCMC.step(
     # Compute transition.
     hamiltonian = state.hamiltonian
     z = state.z
-    # Remove this bypass once AdvancedHMC.refresh preserves the cached potential.
+    # Skips `AHMC.refresh`, which recomputes the gradient at the unchanged `z.θ`. Once it
+    # forwards `ℓπ=z.ℓπ`, call `AHMC.transition(rng, hamiltonian, state.kernel, z)` again.
     r = AHMC.rand_momentum(rng, hamiltonian.metric, hamiltonian.kinetic, z.θ)
     z = AHMC.phasepoint(hamiltonian, z.θ, r; ℓπ=z.ℓπ)
     t = AHMC.transition(rng, hamiltonian, state.kernel.τ, z)
@@ -562,7 +563,7 @@ end
 
 # A `StaticHamiltonian` can take its block at a new shape with no special handling: the layout
 # is rebuilt from the current values either way, `gen_metric` builds its metric at the current
-# dimension, and the phasepoint above is rebuilt when the length moved. An
+# dimension, and the phasepoint above is always rebuilt. An
 # `AdaptiveHamiltonian` deliberately has no such method -- `gen_metric` renews its metric from
 # `state.adaptor`, whose mass matrix is sized for the shape it adapted to, and resetting the
 # adaptation mid-chain is the user's call rather than a detail of conditioning.
