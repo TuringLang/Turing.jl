@@ -258,7 +258,11 @@ function AbstractMCMC.step(
     # Compute transition.
     hamiltonian = state.hamiltonian
     z = state.z
-    t = AHMC.transition(rng, hamiltonian, state.kernel, z)
+    # Refresh the momentum here, keeping `z.ℓπ`: `AHMC.refresh` recomputes it at the same
+    # `z.θ`. Once `refresh` forwards `ℓπ`, drop both lines and pass `state.kernel` below.
+    r = AHMC.rand_momentum(rng, hamiltonian.metric, hamiltonian.kinetic, z.θ)
+    z = AHMC.phasepoint(hamiltonian, z.θ, r; ℓπ=z.ℓπ)
+    t = AHMC.transition(rng, hamiltonian, state.kernel.τ, z)
 
     # Adaptation
     i = state.i + 1
@@ -550,20 +554,9 @@ function gibbs_update_state!!(
     lp_func = x -> LogDensityProblems.logdensity(ldf_ref[], x)
     lp_grad_func = x -> LogDensityProblems.logdensity_and_gradient(ldf_ref[], x)
     new_hamiltonian = AHMC.Hamiltonian(metric, lp_func, lp_grad_func)
-    # We also need to update the position variables in the PhasePoint. Writing into a copy
-    # keeps the cached `ℓπ` and gradient at the previous conditioning's values, which is safe
-    # only because `AHMC.transition` rebuilds the phasepoint from `new_hamiltonian` before
-    # using it, under `FullMomentumRefreshment`; a kernel that trusted the incoming `z.ℓπ`
-    # would start from a log-density computed under the old conditioning. It also cannot
-    # absorb a change of length, so a block whose dimension moved gets one built from scratch
-    # instead, correct by construction at the cost of one gradient.
-    new_z = if length(new_params) == length(state.z.θ)
-        z = deepcopy(state.z)
-        z.θ .= new_params
-        z
-    else
-        AHMC.phasepoint(new_hamiltonian, new_params, zero(new_params))
-    end
+    # `step` reuses `z.ℓπ`, so rebuild it: conditioning changes the target even when
+    # `z.θ` is unchanged.
+    new_z = AHMC.phasepoint(new_hamiltonian, new_params, zero(new_params))
     return HMCState(
         state.i, state.kernel, new_hamiltonian, new_z, state.adaptor, ldf_ref, state.stat
     )
@@ -571,7 +564,7 @@ end
 
 # A `StaticHamiltonian` can take its block at a new shape with no special handling: the layout
 # is rebuilt from the current values either way, `gen_metric` builds its metric at the current
-# dimension, and the phasepoint above is rebuilt when the length moved. An
+# dimension, and the phasepoint above is always rebuilt. An
 # `AdaptiveHamiltonian` deliberately has no such method -- `gen_metric` renews its metric from
 # `state.adaptor`, whose mass matrix is sized for the shape it adapted to, and resetting the
 # adaptation mid-chain is the user's call rather than a detail of conditioning.
