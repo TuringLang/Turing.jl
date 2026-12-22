@@ -8,3 +8,4 @@ Turing = {path = "../../"}
 
 [compat]
 DynamicPPL = "0.42.2"
+Test = "1"
