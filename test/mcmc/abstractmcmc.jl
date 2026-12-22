@@ -257,4 +257,11 @@ end
     )
 end
 
+@testset "bundler gets the final state" begin
+    @model f() = x ~ Normal()
+    chn = sample(f(), HMC(0.1, 2), 5; thinning=2, save_state=true)
+    # The initial step is `i == 0`; the 4 kept draws after it take 2 steps each.
+    @test only(loadstate(chn)).i == 8
+end
+
 end # module

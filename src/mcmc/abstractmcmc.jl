@@ -132,7 +132,8 @@ warn_divergences(output, ::AbstractSampler; verbose) = nothing
 function mcmcsample_and_bundle(rng, model, spl, N; chain_type, callback=nothing, kwargs...)
     final = Ref{Any}()
     function capture(rng, model, spl, sample, state, i; kwargs...)
-        final[] = (state, kwargs)
+        # With a fixed `N`, the callback with `i == N` is the last.
+        (N isa Integer && i < N) || (final[] = (state, kwargs))
         callback === nothing || callback(rng, model, spl, sample, state, i; kwargs...)
         return nothing
     end
