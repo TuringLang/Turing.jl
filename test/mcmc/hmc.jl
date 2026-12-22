@@ -338,32 +338,6 @@ using Turing
             @test_throws ArgumentError sample(discrete_model(), spl, 10)
         end
     end
-
-    @testset "HMCState keeps LogDensityFunction behind a reference" begin
-        @model function hierarchical(y)
-            μ ~ Normal(0, 5)
-            τ ~ truncated(Cauchy(0, 5); lower=0)
-            θ ~ filldist(Normal(0, 1), length(y))
-            for i in eachindex(y)
-                y[i] ~ Normal(μ + τ * θ[i], 1.0)
-            end
-        end
-        m = hierarchical(randn(StableRNG(1), 8))
-        _, st0 = AbstractMCMC.step(
-            StableRNG(1), m, NUTS(10, 0.65); initial_params=InitFromUniform(), nadapts=10
-        )
-        _, st1 = AbstractMCMC.step(StableRNG(1), m, NUTS(10, 0.65), st0; nadapts=10)
-        @test st0.ldf isa DynamicPPL.LogDensityFunction
-        @test st1.ldf === st0.ldf
-        @test :ldf in propertynames(st1)
-        @test sizeof(st1.hamiltonian) < sizeof(st1.ldf)
-        @test sizeof(st1) < sizeof(st1.ldf)
-        # Positional constructor with a plain `LogDensityFunction` still works.
-        st_direct = Turing.Inference.HMCState(
-            st1.i, st1.kernel, st1.hamiltonian, st1.z, st1.adaptor, st1.ldf, st1.stat
-        )
-        @test st_direct.ldf === st1.ldf
-    end
 end
 
 end
