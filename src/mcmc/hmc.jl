@@ -258,8 +258,8 @@ function AbstractMCMC.step(
     # Compute transition.
     hamiltonian = state.hamiltonian
     z = state.z
-    # Skips `AHMC.refresh`, which recomputes the gradient at the unchanged `z.θ`. Once it
-    # forwards `ℓπ=z.ℓπ`, call `AHMC.transition(rng, hamiltonian, state.kernel, z)` again.
+    # Refresh the momentum here, keeping `z.ℓπ`: `AHMC.refresh` recomputes it at the same
+    # `z.θ`. Once `refresh` forwards `ℓπ`, drop both lines and pass `state.kernel` below.
     r = AHMC.rand_momentum(rng, hamiltonian.metric, hamiltonian.kinetic, z.θ)
     z = AHMC.phasepoint(hamiltonian, z.θ, r; ℓπ=z.ℓπ)
     t = AHMC.transition(rng, hamiltonian, state.kernel.τ, z)
