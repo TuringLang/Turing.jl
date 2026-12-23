@@ -44,7 +44,7 @@ TuringDynamicHMCExt = "DynamicHMC"
 
 [compat]
 ADTypes = "1.18"
-AbstractMCMC = "5.17"
+AbstractMCMC = "5.21"
 AbstractPPL = "0.15"
 Accessors = "0.1"
 AdvancedHMC = "0.8.3, 0.9"

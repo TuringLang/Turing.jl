@@ -737,7 +737,7 @@ function smcsample_and_bundle(rng, model, sampler, nparticles; chain_type)
             particles[a].varinfo, (; log_normalizing_constant=logZ, ess_per_step)
         )
     end
-    return convert_output(chain_type, SamplingOutput(reshape(transitions, :, 1)))
+    return convert(chain_type, SamplingOutput(reshape(transitions, :, 1)))
 end
 
 #

@@ -36,9 +36,10 @@ end
     end
 end
 
-@testset "Vector chain type" begin
+@testset "Array chain types" begin
     @model f() = x ~ Normal()
-    @test length.(sample(f(), MH(), MCMCSerial(), 3, 2; chain_type=Vector{Any})) == [3, 3]
+    @test length(sample(f(), MH(), MCMCSerial(), 3, 2; chain_type=Vector{Any})) == 6
+    @test size(sample(f(), MH(), MCMCSerial(), 3, 2; chain_type=Matrix{Any})) == (3, 2)
 end
 
 @testset "find_initial_params_ldf" begin

@@ -144,30 +144,18 @@ function mcmcsample_and_bundle(rng, model, spl, N; chain_type, kwargs...)
         ),
     )
     warn_divergences(output, spl; verbose=kwargs[:verbose])
-    return convert_output(chain_type, output)
+    return convert(chain_type, output)
 end
 
 check_chain_type(::Type{Vector{T}}) where {T} = nothing
+check_chain_type(::Type{Matrix{T}}) where {T} = nothing
 function check_chain_type(chain_type)
     (chain_type === Any || chain_type <: AbstractArray) && throw(
         ArgumentError(
-            "`chain_type=$chain_type` is not supported; omit it for a `SamplingOutput`, or pass `Vector{Any}` for the draws or a chain type such as `MCMCChains.Chains2`",
+            "`chain_type=$chain_type` is not supported; omit it for a `SamplingOutput`, or pass `Vector{Any}` or `Matrix{Any}` for the draws or a chain type such as `MCMCChains.Chains2`",
         ),
     )
     return nothing
-end
-
-# Chain packages should define `convert` from `SamplingOutput`; without it, `from_samples`
-# builds the chain from the draws alone, losing iterations, timings and sampler states.
-function convert_output(chain_type, output::SamplingOutput)
-    applicable(convert, chain_type, output) && return convert(chain_type, output)
-    return AbstractMCMC.from_samples(chain_type, output.samples)
-end
-
-# As AbstractMCMC bundles `Vector{T}`: each chain's draws, converted to `T`.
-function convert_output(::Type{Vector{T}}, output::SamplingOutput) where {T}
-    chains = [map(draw -> convert(T, draw), draws) for draws in eachcol(output.samples)]
-    return length(chains) == 1 ? only(chains) : chains
 end
 
 #########################################
@@ -256,7 +244,7 @@ function AbstractMCMC.sample(
         verbose,
         kwargs...,
     )
-    chain = convert_output(chain_type, output)
+    chain = convert(chain_type, output)
     post_sample_hook(chain, spl; verbose)
     return chain
 end
