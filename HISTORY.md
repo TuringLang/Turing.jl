@@ -2,7 +2,11 @@
 
 ## Breaking changes
 
-  - `sample` now returns `AbstractMCMC.SamplingOutput` instead of `VNChain`; access draws through `output.samples` (iterations × chains). For diagnostics, pass `chain_type=MCMCChains.Chains2`; for the previous `VNChain` output, import it from FlexiChains 0.6 and pass `chain_type=VNChain`, since Turing no longer exports it. To resume, keep the default output with `save_state=true` and use `initial_state=loadstate(output)`, replacing `only(loadstate(chain))` for one chain; several chains return a vector of states. Converted `VNChain`s no longer retain iteration indices, timings or sampler states. Custom chain types must replace `bundle_samples` with `convert(::Type{C}, output::SamplingOutput)` or `AbstractMCMC.from_samples(C, samples)`; bundling keywords such as `sort_chain` no longer apply. `chain_type=Any` now returns the output rather than vectors of draws ([#2948](https://github.com/TuringLang/Turing.jl/pull/2948)).
+  - `sample` returns an `AbstractMCMC.SamplingOutput` instead of a `VNChain`, with draws in `output.samples` (iterations × chains). Turing no longer exports `VNChain` ([#2948](https://github.com/TuringLang/Turing.jl/pull/2948)).
+  - For diagnostics, pass `chain_type=MCMCChains.Chains2` (MCMCChains 8.2 or later). For a `VNChain`, load FlexiChains and pass `chain_type=VNChain` on 0.6 or `chain_type=FlexiChain{AbstractPPL.VarName}` on 0.7. Converted `VNChain`s no longer keep iteration indices, timings or sampler states.
+  - To resume, sample with `save_state=true` and pass `initial_state=loadstate(output)`. `loadstate` returns the state for one chain and a vector for several, replacing `only(loadstate(chain))`.
+  - Custom chain types define `convert(::Type{C}, output::SamplingOutput)` or `AbstractMCMC.from_samples(C, samples)` instead of `bundle_samples`. Bundling keywords such as `sort_chain` no longer apply.
+  - `chain_type=Any` returns the output rather than vectors of draws.
 
 ## Other changes
 

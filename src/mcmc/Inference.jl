@@ -74,8 +74,8 @@ per element when resuming one chain with `MCMCSerial` or `MCMCThreads`. Wrap it 
 sample(model, spl, MCMCSerial(), N, 1; initial_state=[loadstate(output)])
 ```
 
-The states are saved only by `sample(...; save_state=true)`; throw an `ArgumentError` if
-any chain lacks one.
+States are saved only by `sample(...; save_state=true)`. `loadstate` throws an
+`ArgumentError` if any chain lacks one.
 """
 function loadstate(output::SamplingOutput)
     any(ismissing, output.sampler_states) && throw(
