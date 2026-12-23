@@ -129,7 +129,12 @@ warn_divergences(output, ::AbstractSampler; verbose) = nothing
 
 function mcmcsample_and_bundle(rng, model, spl, N; chain_type, kwargs...)
     output = AbstractMCMC.mcmcsample(
-        rng, model, spl, N; kwargs..., chain_type=sampled_type(chain_type)
+        rng,
+        model,
+        spl,
+        N;
+        kwargs...,
+        chain_type=chain_type <: SamplingOutput ? chain_type : SamplingOutput,
     )
     # `_bundle_samples` returns a container that is not a vector or matrix unchanged.
     output isa SamplingOutput || throw(
@@ -140,9 +145,6 @@ function mcmcsample_and_bundle(rng, model, spl, N; chain_type, kwargs...)
     warn_divergences(output, spl; verbose=kwargs[:verbose])
     return convert_output(chain_type, output)
 end
-
-# Sampling always collects a `SamplingOutput` of every chain, converted to `chain_type` once.
-sampled_type(chain_type) = chain_type <: SamplingOutput ? chain_type : SamplingOutput
 
 # Chain packages should define `convert` from `SamplingOutput`; without it, `from_samples`
 # builds the chain from the draws alone, losing iterations, timings and sampler states.
@@ -235,7 +237,7 @@ function AbstractMCMC.sample(
         ensemble,
         N,
         n_chains;
-        chain_type=sampled_type(chain_type),
+        chain_type=chain_type <: SamplingOutput ? chain_type : SamplingOutput,
         check_model=false, # no need to check again
         initial_params=map(Turing._convert_initial_params, initial_params),
         initial_state,
