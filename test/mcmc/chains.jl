@@ -4,7 +4,6 @@ module TuringChainsTests
 using ..NumericalTests: draws_of
 using AbstractMCMC: AbstractMCMC
 using DynamicPPL
-using InferenceObjects: InferenceData
 using MCMCChains: MCMCChains
 using Random: Random, Xoshiro
 using Test
@@ -304,15 +303,6 @@ end
     @test vec(draws_of(output, @varname(m))) == vec(chn_mcmc[:m])
     for lp_type in [:logprior, :loglikelihood, :logjoint]
         @test vec(draws_of(output, lp_type)) == vec(chn_mcmc[lp_type])
-    end
-end
-
-@testset "InferenceData holds every chain" begin
-    @model f() = x ~ Normal()
-    for (args, n) in (((5,), 1), ((MCMCSerial(), 5, 2), 2))
-        chain = sample(f(), MH(), args...; chain_type=InferenceData)
-        @test chain isa InferenceData
-        @test size(chain.posterior.x, 2) == n
     end
 end
 

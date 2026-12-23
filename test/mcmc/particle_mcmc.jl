@@ -197,18 +197,18 @@ end
     end
 
     @testset "log_normalizing_constant" begin
-        chains_smc = sample(StableRNG(100), test(), SMC(), 100)
+        chains_smc = sample(
+            StableRNG(100), test(), SMC(), 100; chain_type=MCMCChains.Chains
+        )
 
-        @test all(isone, draws_of(chains_smc, @varname(x)))
+        @test all(isone, chains_smc[:x])
         # For SMC, the chain stores the collective log_normalizing_constant of the sampled trajectories
         # as a statistic (which is the same for all 'iterations'). So we can just pick the
         # first one.
-        smc_log_normalizing_constant = first(
-            draws_of(chains_smc, :log_normalizing_constant)
-        )
+        smc_log_normalizing_constant = first(chains_smc[:log_normalizing_constant])
         @test smc_log_normalizing_constant ≈ -2 * log(2)
         # Check that they're all equal.
-        @test draws_of(chains_smc, :log_normalizing_constant) ≈
+        @test chains_smc[:log_normalizing_constant] ≈
             fill(smc_log_normalizing_constant, 100)
     end
 
@@ -331,17 +331,18 @@ end
     end
 
     @testset "log_normalizing_constant" begin
-        chains_pg = sample(StableRNG(468), test(), PG(10), 100)
+        chains_pg = sample(
+            StableRNG(468), test(), PG(10), 100; chain_type=MCMCChains.Chains
+        )
 
-        @test all(isone, draws_of(chains_pg, @varname(x)))
-        pg_log_normalizing_constant = mean(draws_of(chains_pg, :log_normalizing_constant))
+        @test all(isone, chains_pg[:x])
+        pg_log_normalizing_constant = mean(chains_pg[:log_normalizing_constant])
         @test pg_log_normalizing_constant ≈ -2 * log(2) atol = 0.01
         # Every particle scores the same here -- `x ~ Bernoulli(1)` pins `x = 1`, so both observes
         # contribute exactly `log(1/2)` regardless of the trajectory. Zero weight variance is why
         # the estimate is exact for PG too, and why all iterations agree. It is *not* evidence that
         # PG's estimator is unbiased in general; the testset below covers that.
-        @test draws_of(chains_pg, :log_normalizing_constant) ≈
-            fill(pg_log_normalizing_constant, 100)
+        @test chains_pg[:log_normalizing_constant] ≈ fill(pg_log_normalizing_constant, 100)
     end
 
     @testset "log_normalizing_constant is biased upward for conditional sweeps" begin
@@ -363,11 +364,10 @@ end
         @test mean(smc_ratios) ≈ 1 atol = 0.1
 
         # PG's overshoots. Drop iteration 1, which is an unconditional sweep.
-        chn = sample(StableRNG(468), coinflip(obs), PG(8), 2_000)
-        pg_ratios =
-            exp.(
-                vec(collect(draws_of(chn, :log_normalizing_constant)))[2:end] .- exact_logp
-            )
+        chn = sample(
+            StableRNG(468), coinflip(obs), PG(8), 2_000; chain_type=MCMCChains.Chains
+        )
+        pg_ratios = exp.(vec(collect(chn[:log_normalizing_constant]))[2:end] .- exact_logp)
         @test mean(pg_ratios) > 1.05
     end
 
@@ -409,9 +409,9 @@ end
 
     # https://github.com/TuringLang/Turing.jl/issues/1598
     @testset "reference particle" begin
-        c = sample(gdemo_default, PG(1), 1_000)
-        @test length(unique(draws_of(c, @varname(m)))) == 1
-        @test length(unique(draws_of(c, @varname(s)))) == 1
+        c = sample(gdemo_default, PG(1), 1_000; chain_type=MCMCChains.Chains)
+        @test length(unique(c[:m])) == 1
+        @test length(unique(c[:s])) == 1
     end
 
     @testset "initial_params is ignored" begin

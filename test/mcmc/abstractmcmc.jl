@@ -229,11 +229,19 @@ struct FromSamplesOnly
     samples::Matrix
 end
 AbstractMCMC.from_samples(::Type{FromSamplesOnly}, samples) = FromSamplesOnly(samples)
+struct Converted
+    samples::Matrix
+end
+function Base.convert(::Type{Converted}, output::AbstractMCMC.SamplingOutput)
+    return Converted(output.samples)
+end
 
-@testset "chain type with `from_samples` but no `convert`" begin
+@testset "chain type with `from_samples` or `convert`" begin
     @model f() = x ~ Normal()
-    for (args, n) in (((3,), 1), ((MCMCSerial(), 3, 2), 2))
-        @test size(sample(f(), MH(), args...; chain_type=FromSamplesOnly).samples) == (3, n)
+    for T in (FromSamplesOnly, Converted),
+        (args, n) in (((3,), 1), ((MCMCSerial(), 3, 2), 2))
+
+        @test size(sample(f(), MH(), args...; chain_type=T).samples) == (3, n)
     end
 end
 
@@ -267,7 +275,7 @@ end
     )
 end
 
-@testset "saved state is the final one" begin
+@testset "bundler gets the final state" begin
     @model f() = x ~ Normal()
     chn = sample(f(), HMC(0.1, 2), 5; thinning=2, save_state=true)
     # The initial step is `i == 0`; the 4 kept draws after it take 2 steps each.

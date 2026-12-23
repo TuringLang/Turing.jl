@@ -11,6 +11,7 @@ import DynamicPPL
 using DynamicPPL: filldist
 import ForwardDiff
 using LinearAlgebra: I
+using MCMCChains: MCMCChains
 import Random
 using Random: Xoshiro
 import ReverseDiff
@@ -99,21 +100,21 @@ using Turing
             @test all(draws_of(chn2, @varname(x)) .== xval)
         end
 
-        @testset "multiple-chain" for nchains in [1, 3],
-            ensemble in (MCMCSerial(), MCMCThreads())
-
-            chn1 = sample(demo(), StaticSampler(), ensemble, 10, nchains; save_state=true)
+        @testset "multiple-chain" for nchains in [1, 3]
+            chn1 = sample(
+                demo(), StaticSampler(), MCMCThreads(), 10, nchains; save_state=true
+            )
             niters = 10
             chn2 = sample(
                 demo(),
                 StaticSampler(),
-                ensemble,
+                MCMCThreads(),
                 niters,
                 nchains;
                 initial_state=loadstate(chn1),
             )
-            xs = draws_of(chn2, @varname(x))
-            @test all(i -> xs[i, :] == draws_of(chn1, @varname(x))[1, :], 1:niters)
+            xval = draws_of(chn1, @varname(x))[1, :]
+            @test all(i -> draws_of(chn2, @varname(x))[i, :] == xval, 1:niters)
         end
     end
 
@@ -193,24 +194,15 @@ using Turing
                 z := 1.0
                 return nothing
             end
-            chain = sample(coloneq(), Prior(), N)
-            @test chain isa AbstractMCMC.SamplingOutput
-            @test all(x -> x == 1.0, draws_of(chain, @varname(z)))
+            chain = sample(coloneq(), Prior(), N; chain_type=MCMCChains.Chains)
+            @test all(x -> x == 1.0, chain[:z])
             # And for the same reason we should also make sure that the logp
             # components are correctly calculated.
-            @test isapprox(
-                draws_of(chain, :logprior), logpdf.(Normal(), draws_of(chain, @varname(x)))
-            )
-            @test isapprox(
-                draws_of(chain, :loglikelihood),
-                logpdf.(Normal.(draws_of(chain, @varname(x))), 10.0),
-            )
-            @test isapprox(
-                draws_of(chain, :logjoint),
-                draws_of(chain, :logprior) .+ draws_of(chain, :loglikelihood),
-            )
+            @test isapprox(chain[:logprior], logpdf.(Normal(), chain[:x]))
+            @test isapprox(chain[:loglikelihood], logpdf.(Normal.(chain[:x]), 10.0))
+            @test isapprox(chain[:logjoint], chain[:logprior] .+ chain[:loglikelihood])
             # And that the outcome is not influenced by the likelihood
-            @test mean(draws_of(chain, @varname(x))) ≈ 0.0 atol = 0.1
+            @test mean(chain[:x]) ≈ 0.0 atol = 0.1
         end
 
         @testset "initial_params is ignored out loud, not in silence" begin

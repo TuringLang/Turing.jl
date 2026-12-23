@@ -17,6 +17,7 @@ using Distributions: sample
 using DynamicPPL: DynamicPPL
 using ForwardDiff: ForwardDiff
 using LinearAlgebra: LinearAlgebra
+using MCMCChains: MCMCChains
 using Random: Random, Xoshiro
 using ReverseDiff: ReverseDiff
 using StableRNGs: StableRNG
@@ -1195,13 +1196,10 @@ end
             ),
             5;
             progress=false,
+            chain_type=MCMCChains.Chains,
         )
-        @test !isempty(
-            collect(skipmissing(vec(draws_of(chn2, Symbol("h_1_acceptance_rate")))))
-        )
-        @test !isempty(
-            collect(skipmissing(vec(draws_of(chn2, Symbol("h_2_acceptance_rate")))))
-        )
+        @test !isempty(collect(skipmissing(vec(chn2[Symbol("h_1_acceptance_rate")]))))
+        @test !isempty(collect(skipmissing(vec(chn2[Symbol("h_2_acceptance_rate")]))))
 
         # Statistic names must not parse as variable names: chain packages read variable
         # structure back out of them, so a stat called `x[1]_acceptance_rate` would be served
@@ -1218,10 +1216,10 @@ end
             Gibbs(@varname(x[1]) => HMC(0.1, 5), @varname(x[2]) => HMC(0.1, 5)),
             5;
             progress=false,
+            chain_type=MCMCChains.Chains,
         )
         stat_names = filter(
-            n -> occursin("acceptance_rate", n),
-            string.(union((keys(draw.stats) for draw in chn3.samples)...)),
+            n -> occursin("acceptance_rate", string(n)), string.(collect(keys(chn3)))
         )
         @test length(stat_names) == 2
         @test !any(
@@ -1908,9 +1906,10 @@ end
             20;
             n_adapts=0,
             progress=false,
+            chain_type=MCMCChains.Chains,
         )
         for name in ("m1_acceptance_rate", "m2_acceptance_rate")
-            @test !isempty(collect(skipmissing(vec(draws_of(chain, Symbol(name))))))
+            @test !isempty(collect(skipmissing(vec(chain[Symbol(name)]))))
         end
     end
 

@@ -3,10 +3,12 @@ module HMCTests
 using ..Models: gdemo_default
 using ..NumericalTests: check_gdemo, check_numerical, draws_of
 import AbstractMCMC
+using AbstractMCMC: SamplingOutput
 using Bijectors: Bijectors
 using Distributions: Bernoulli, Beta, Categorical, Dirichlet, Normal, Wishart, sample
 using DynamicPPL: DynamicPPL
 import ForwardDiff
+using MCMCChains: MCMCChains
 using HypothesisTests: ApproximateTwoSampleKSTest, pvalue
 import ReverseDiff
 using LinearAlgebra: I, dot, vec
@@ -160,12 +162,9 @@ using Turing
         alg1 = Gibbs(:m => PG(10), :s => NUTS(100, 0.65))
         alg2 = Gibbs(:m => PG(10), :s => HMC(0.1, 3))
         alg3 = Gibbs(:m => PG(10), :s => HMCDA(100, 0.65, 0.3))
-        @test sample(StableRNG(seed), gdemo_default, alg1, 10) isa
-            AbstractMCMC.SamplingOutput
-        @test sample(StableRNG(seed), gdemo_default, alg2, 10) isa
-            AbstractMCMC.SamplingOutput
-        @test sample(StableRNG(seed), gdemo_default, alg3, 10) isa
-            AbstractMCMC.SamplingOutput
+        @test sample(StableRNG(seed), gdemo_default, alg1, 10) isa SamplingOutput
+        @test sample(StableRNG(seed), gdemo_default, alg2, 10) isa SamplingOutput
+        @test sample(StableRNG(seed), gdemo_default, alg3, 10) isa SamplingOutput
     end
 
     # issue #1923
@@ -189,8 +188,9 @@ using Turing
                 5;
                 discard_adapt=false,
                 initial_params=InitFromParams((x=init_x,)),
+                chain_type=MCMCChains.Chains,
             )
-            @test draws_of(chain, @varname(x))[1] == init_x
+            @test chain[:x][1] == init_x
             chain = sample(
                 demo_norm(),
                 spl,
@@ -199,8 +199,9 @@ using Turing
                 5;
                 discard_adapt=false,
                 initial_params=(fill(InitFromParams((x=init_x,)), 5)),
+                chain_type=MCMCChains.Chains,
             )
-            @test all(draws_of(chain, @varname(x))[1, :] .== init_x)
+            @test all(chain[:x][1, :] .== init_x)
         end
     end
 
@@ -219,10 +220,11 @@ using Turing
             nadapts=0,
             discard_adapt=false,
             initial_state=loadstate(chn1),
+            chain_type=MCMCChains.Chains,
         )
         # if chn2 uses initial_state, its first sample should be somewhere around 5. if
         # initial_state isn't used, it will be sampled from [-2, 2] so this test should fail
-        @test isapprox(draws_of(chn2, @varname(x))[1], 5.0; atol=2.0)
+        @test isapprox(chn2[:x][1], 5.0; atol=2.0)
     end
 
     @testset "(partially) issue: #2095" begin
