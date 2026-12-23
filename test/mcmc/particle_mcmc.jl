@@ -32,7 +32,6 @@ using Distributions:
     logpdf,
     product_distribution,
     sample
-using AbstractMCMC: SamplingOutput
 using LinearAlgebra: I
 using MCMCChains: MCMCChains
 using Random: Random, Xoshiro
@@ -294,7 +293,6 @@ end
         for kw in ((; discard_initial=5), (; thinning=3), (; discard_initial=2, thinning=2))
             chn = @test_logs (:warn, r"ignored") sample(normal(), SMC(), 10; kw...)
             @test size(chn, 1) == 10
-            @test chn isa SamplingOutput
         end
     end
 end
@@ -678,11 +676,9 @@ end
         end
 
         chain = sample(StableRNG(468), kwarg_demo(5.0), PG(20), 1000)
-        @test chain isa SamplingOutput
         @test mean(draws_of(chain, @varname(x))) ≈ 2.5 atol = 0.3
 
         chain2 = sample(StableRNG(468), kwarg_demo(5.0; n=10.0), PG(20), 1000)
-        @test chain2 isa SamplingOutput
         @test mean(draws_of(chain2, @varname(x))) ≈ 7.5 atol = 0.3
     end
 

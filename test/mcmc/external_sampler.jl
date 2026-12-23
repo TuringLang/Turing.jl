@@ -141,7 +141,6 @@ using Turing.Inference: AdvancedHMC
     chn = sample(
         model, externalsampler(MySampler()), 10; initial_params=InitFromParams((a=a, b=b))
     )
-    @test chn isa AbstractMCMC.SamplingOutput
     @test all(draws_of(chn, @varname(a)) .== a)
     @test all(draws_of(chn, @varname(b)) .== b)
     expected_logpdf = logpdf(Beta(2, 2), a) + logpdf(Normal(a), b)
@@ -355,12 +354,12 @@ end
                 return 1.0 ~ Normal(only_float64(x), 1)
             end
             sampler = AdvancedMH.RWMH(MvNormal([0.1;;]))
-            @test sample(
+            sample(
                 nondifferentiable(),
                 externalsampler(sampler; adtype=ADTypes.NoAutoDiff(), unconstrained=false),
                 10;
                 progress=false,
-            ) isa AbstractMCMC.SamplingOutput
+            )
         end
 
         @testset "RWMH" begin

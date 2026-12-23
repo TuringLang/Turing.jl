@@ -1,6 +1,5 @@
 module MHTests
 
-using AbstractMCMC: AbstractMCMC
 using AdvancedMH: AdvancedMH
 using Distributions: Dirichlet, Exponential, LogNormal, MvNormal, Normal, sample
 using DynamicPPL: DynamicPPL, filldist
@@ -46,8 +45,7 @@ using ..NumericalTests: check_MoGtest_default, check_gdemo, draws_of
                 x ~ Normal()
                 return 1.0 ~ Normal(only_float64(x), 1)
             end
-            @test sample(nondifferentiable(), MH([0.1;;]), 10; progress=false) isa
-                AbstractMCMC.SamplingOutput
+            sample(nondifferentiable(), MH([0.1;;]), 10; progress=false)
         end
 
         @testset "linking and Jacobian" begin

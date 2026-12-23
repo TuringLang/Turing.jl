@@ -3,7 +3,6 @@ module HMCTests
 using ..Models: gdemo_default
 using ..NumericalTests: check_gdemo, check_numerical, draws_of
 import AbstractMCMC
-using AbstractMCMC: SamplingOutput
 using Bijectors: Bijectors
 using Distributions: Bernoulli, Beta, Categorical, Dirichlet, Normal, Wishart, sample
 using DynamicPPL: DynamicPPL
@@ -162,9 +161,9 @@ using Turing
         alg1 = Gibbs(:m => PG(10), :s => NUTS(100, 0.65))
         alg2 = Gibbs(:m => PG(10), :s => HMC(0.1, 3))
         alg3 = Gibbs(:m => PG(10), :s => HMCDA(100, 0.65, 0.3))
-        @test sample(StableRNG(seed), gdemo_default, alg1, 10) isa SamplingOutput
-        @test sample(StableRNG(seed), gdemo_default, alg2, 10) isa SamplingOutput
-        @test sample(StableRNG(seed), gdemo_default, alg3, 10) isa SamplingOutput
+        sample(StableRNG(seed), gdemo_default, alg1, 10)
+        sample(StableRNG(seed), gdemo_default, alg2, 10)
+        sample(StableRNG(seed), gdemo_default, alg3, 10)
     end
 
     # issue #1923

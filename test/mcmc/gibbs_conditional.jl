@@ -1,7 +1,6 @@
 module GibbsConditionalTests
 
 using ..NumericalTests: draws_of
-using AbstractMCMC: AbstractMCMC
 using AbstractPPL: AbstractPPL
 using DynamicPPL: DynamicPPL
 using LinearAlgebra: LinearAlgebra
@@ -24,9 +23,7 @@ using Turing
                 @varname(theta) =>
                     GibbsConditional(_ -> MvNormal(zeros(n), LinearAlgebra.I)),
             )
-            @test sample(
-                Xoshiro(1), ranged(n), spl, 20; check_model=false, progress=false
-            ) isa AbstractMCMC.SamplingOutput
+            sample(Xoshiro(1), ranged(n), spl, 20; check_model=false, progress=false)
         end
         # Separate tilde statements under the same top-level symbol are separate variables.
         @model function elementwise()

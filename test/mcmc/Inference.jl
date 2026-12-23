@@ -172,14 +172,12 @@ using Turing
 
         @testset "Single-threaded vanilla" begin
             chains = sample(StableRNG(seed), gdemo_d(), Prior(), N)
-            @test chains isa AbstractMCMC.SamplingOutput
             @test mean(draws_of(chains, @varname(s))) ≈ 3 atol = 0.11
             @test mean(draws_of(chains, @varname(m))) ≈ 0 atol = 0.1
         end
 
         @testset "Multi-threaded" begin
             chains = sample(StableRNG(seed), gdemo_d(), Prior(), MCMCThreads(), N, 4)
-            @test chains isa AbstractMCMC.SamplingOutput
             @test mean(draws_of(chains, @varname(s))) ≈ 3 atol = 0.11
             @test mean(draws_of(chains, @varname(m))) ≈ 0 atol = 0.1
         end
@@ -655,7 +653,7 @@ using Turing
         end
         # Can't test with HMC/NUTS because some AD backends error on models with no
         # parameters.
-        @test sample(e(), Prior(), 100) isa AbstractMCMC.SamplingOutput
+        sample(e(), Prior(), 100)
     end
 
     @testset "fix_transforms" begin

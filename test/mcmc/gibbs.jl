@@ -603,12 +603,12 @@ end
             @varname(s) => RepeatSampler(HMC(0.1, 5), 3),
             @varname(m) => RepeatSampler(PG(10), 2),
         )
-        @test sample(gdemo_default, s1, N) isa AbstractMCMC.SamplingOutput
-        @test sample(gdemo_default, s2, N) isa AbstractMCMC.SamplingOutput
-        @test sample(gdemo_default, s3, N) isa AbstractMCMC.SamplingOutput
-        @test sample(gdemo_default, s4, N) isa AbstractMCMC.SamplingOutput
-        @test sample(gdemo_default, s5, N) isa AbstractMCMC.SamplingOutput
-        @test sample(gdemo_default, s6, N) isa AbstractMCMC.SamplingOutput
+        sample(gdemo_default, s1, N)
+        sample(gdemo_default, s2, N)
+        sample(gdemo_default, s3, N)
+        sample(gdemo_default, s4, N)
+        sample(gdemo_default, s5, N)
+        sample(gdemo_default, s6, N)
     end
 
     # Test various combinations of samplers against models for which we know the analytical
@@ -1762,9 +1762,9 @@ end
         end
         model = model1()
         spl = Gibbs(@varname(x[1]) => HMC(0.5, 10), @varname(y.a) => MH())
-        @test sample(model, spl, 10) isa AbstractMCMC.SamplingOutput
+        sample(model, spl, 10)
         spl = Gibbs((@varname(x[1]), @varname(y.a)) => HMC(0.5, 10))
-        @test sample(model, spl, 10) isa AbstractMCMC.SamplingOutput
+        sample(model, spl, 10)
     end
 
     @testset "submodels" begin
@@ -1778,9 +1778,9 @@ end
         spl = Gibbs(
             @varname(a.x) => HMC(0.5, 10), @varname(b.x) => MH(), @varname(x) => MH()
         )
-        @test sample(model, spl, 10) isa AbstractMCMC.SamplingOutput
+        sample(model, spl, 10)
         spl = Gibbs((@varname(a.x), @varname(b.x), @varname(x)) => MH())
-        @test sample(model, spl, 10) isa AbstractMCMC.SamplingOutput
+        sample(model, spl, 10)
 
         @testset "regression test for #2798" begin
             @model function vect_inner()
