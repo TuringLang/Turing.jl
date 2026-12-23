@@ -128,6 +128,7 @@ post_sample_hook(chain, ::AbstractSampler; kwargs...) = nothing
 warn_divergences(output, ::AbstractSampler; verbose) = nothing
 
 function mcmcsample_and_bundle(rng, model, spl, N; chain_type, kwargs...)
+    check_chain_type(chain_type)
     output = AbstractMCMC.mcmcsample(
         rng,
         model,
@@ -144,6 +145,16 @@ function mcmcsample_and_bundle(rng, model, spl, N; chain_type, kwargs...)
     )
     warn_divergences(output, spl; verbose=kwargs[:verbose])
     return convert_output(chain_type, output)
+end
+
+check_chain_type(::Type{Vector{T}}) where {T} = nothing
+function check_chain_type(chain_type)
+    (chain_type === Any || chain_type <: AbstractArray) && throw(
+        ArgumentError(
+            "`chain_type=$chain_type` is not supported; omit it for a `SamplingOutput`, or pass `Vector{Any}` for the draws or a chain type such as `MCMCChains.Chains2`",
+        ),
+    )
+    return nothing
 end
 
 # Chain packages should define `convert` from `SamplingOutput`; without it, `from_samples`
@@ -222,6 +233,7 @@ function AbstractMCMC.sample(
     initial_state=nothing,
     kwargs...,
 )
+    check_chain_type(chain_type)
     check_model && Turing._check_model(model, spl)
     if !(initial_params isa AbstractVector) || length(initial_params) != n_chains
         errmsg = "`initial_params` must be an AbstractVector of length `n_chains`; one element per chain"

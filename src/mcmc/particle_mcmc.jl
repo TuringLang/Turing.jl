@@ -716,6 +716,7 @@ function AbstractMCMC.sample(
 end
 
 function smcsample_and_bundle(rng, model, sampler, nparticles; chain_type)
+    check_chain_type(chain_type)
     particles = [Particle(model, particle_rng(rng)) for _ in 1:nparticles]
     logZ, ess_per_step = sweep!(
         rng, particles, sampler.resampler, sampler.multithreaded; ess=true
