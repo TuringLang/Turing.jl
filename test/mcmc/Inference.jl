@@ -11,7 +11,6 @@ import DynamicPPL
 using DynamicPPL: filldist
 import ForwardDiff
 using LinearAlgebra: I
-using MCMCChains: MCMCChains
 import Random
 using Random: Xoshiro
 import ReverseDiff
@@ -192,15 +191,17 @@ using Turing
                 z := 1.0
                 return nothing
             end
-            chain = sample(coloneq(), Prior(), N; chain_type=MCMCChains.Chains)
-            @test all(x -> x == 1.0, chain[:z])
+            chain = sample(coloneq(), Prior(), N)
+            @test all(x -> x == 1.0, chain[@varname(z)])
             # And for the same reason we should also make sure that the logp
             # components are correctly calculated.
-            @test isapprox(chain[:logprior], logpdf.(Normal(), chain[:x]))
-            @test isapprox(chain[:loglikelihood], logpdf.(Normal.(chain[:x]), 10.0))
+            @test isapprox(chain[:logprior], logpdf.(Normal(), chain[@varname(x)]))
+            @test isapprox(
+                chain[:loglikelihood], logpdf.(Normal.(chain[@varname(x)]), 10.0)
+            )
             @test isapprox(chain[:logjoint], chain[:logprior] .+ chain[:loglikelihood])
             # And that the outcome is not influenced by the likelihood
-            @test mean(chain[:x]) ≈ 0.0 atol = 0.1
+            @test mean(chain[@varname(x)]) ≈ 0.0 atol = 0.1
         end
 
         @testset "initial_params is ignored out loud, not in silence" begin

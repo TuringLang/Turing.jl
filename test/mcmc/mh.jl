@@ -4,7 +4,6 @@ using AdvancedMH: AdvancedMH
 using Distributions: Dirichlet, Exponential, LogNormal, MvNormal, Normal, sample
 using DynamicPPL: DynamicPPL, filldist
 using LinearAlgebra: I
-using MCMCChains: MCMCChains
 using Random: Random
 using StableRNGs: StableRNG
 using Test: @test, @testset, @test_throws
@@ -57,9 +56,7 @@ using ..NumericalTests: check_MoGtest_default, check_gdemo
             end
             function test_mean_and_std(spl)
                 @testset let spl = spl
-                    chn = sample(
-                        StableRNG(468), f(), spl, 20_000; chain_type=MCMCChains.Chains
-                    )
+                    chn = sample(StableRNG(468), f(), spl, 20_000)
                     @test mean(chn[:x]) ≈ mean(Normal()) atol = 0.1
                     @test std(chn[:x]) ≈ std(Normal()) atol = 0.1
                     @test mean(chn[:y]) ≈ mean(Beta(2, 2)) atol = 0.1
@@ -85,7 +82,7 @@ using ..NumericalTests: check_MoGtest_default, check_gdemo
                 y ~ Normal(x)
                 return 2.0 ~ Normal(y)
             end
-            chn = sample(StableRNG(468), f(), MH(), 10000; chain_type=MCMCChains.Chains)
+            chn = sample(StableRNG(468), f(), MH(), 10000)
             @test mean(chn[:a]) ≈ 0.0 atol = 0.05
             @test mean(chn[:x]) ≈ 2 / 3 atol = 0.05
             @test mean(chn[:y]) ≈ 4 / 3 atol = 0.05

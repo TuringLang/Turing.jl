@@ -16,7 +16,6 @@ using Distributions: sample
 using DynamicPPL: DynamicPPL
 using ForwardDiff: ForwardDiff
 using LinearAlgebra: LinearAlgebra
-using MCMCChains: MCMCChains
 using Random: Random, Xoshiro
 using ReverseDiff: ReverseDiff
 using StableRNGs: StableRNG
@@ -1004,10 +1003,10 @@ end
         @test all(isfinite, theta1_samples)
         @test std(theta1_samples) > 0.1
 
-        # `θ[2]` exists only while `b == 1`, so the chain holds both missing and present values.
-        theta2_samples = chn[@varname(θ[2])]
-        @test any(ismissing, theta2_samples)
-        @test any(!ismissing, theta2_samples)
+        # `θ[2]` exists only while `b == 1`, so both presence states must occur.
+        present = [haskey(d.params, @varname(θ[2])) for d in chn.samples]
+        @test any(present)
+        @test !all(present)
     end
 
     @testset "Demo model" begin
@@ -1177,12 +1176,11 @@ end
             10;
             progress=false,
         )
-        # HMC's diagnostics are prefixed with the variables that component samples. As for a
-        # standalone HMC chain, the initial step has no stats, so the first entry is missing.
-        acceptance = collect(skipmissing(vec(chn[Symbol("h_acceptance_rate")])))
-        @test length(acceptance) == 9
+        # HMC's diagnostics are prefixed with its variables; the initial step has no stats.
+        rest = chn[2:end, :]
+        acceptance = vec(rest[:h_acceptance_rate])
         @test all(0 .<= acceptance .<= 1)
-        @test all(>(0), collect(skipmissing(vec(chn[Symbol("h_n_steps")]))))
+        @test all(>(0), rest[:h_n_steps])
         @test all(a -> a isa Bool, chn[:m_accepted])
 
         # Components sampling the same variables are distinguished by their index.
@@ -1194,10 +1192,9 @@ end
             ),
             5;
             progress=false,
-            chain_type=MCMCChains.Chains,
         )
-        @test !isempty(collect(skipmissing(vec(chn2[Symbol("h_1_acceptance_rate")]))))
-        @test !isempty(collect(skipmissing(vec(chn2[Symbol("h_2_acceptance_rate")]))))
+        @test haskey(chn2.samples[end].stats, :h_1_acceptance_rate)
+        @test haskey(chn2.samples[end].stats, :h_2_acceptance_rate)
 
         # Statistic names must not parse as variable names: chain packages read variable
         # structure back out of them, so a stat called `x[1]_acceptance_rate` would be served
@@ -1214,10 +1211,10 @@ end
             Gibbs(@varname(x[1]) => HMC(0.1, 5), @varname(x[2]) => HMC(0.1, 5)),
             5;
             progress=false,
-            chain_type=MCMCChains.Chains,
         )
         stat_names = filter(
-            n -> occursin("acceptance_rate", string(n)), string.(collect(keys(chn3)))
+            n -> occursin("acceptance_rate", string(n)),
+            string.(collect(keys(chn3.samples[end].stats))),
         )
         @test length(stat_names) == 2
         @test !any(
@@ -1597,7 +1594,7 @@ end
             progress=false,
         )
         @test size(chn, 1) == 2000
-        @test any(!ismissing, chn[@varname(z)])
+        @test any(d -> haskey(d.params, @varname(z)), chn.samples)
         xs = vec(chn[@varname(x)])
         @test count(>(0), xs) / length(xs) ≈ 0.5 atol = 0.06
 
@@ -1899,7 +1896,6 @@ end
             20;
             n_adapts=0,
             progress=false,
-            chain_type=MCMCChains.Chains,
         )
         for name in ("m1_acceptance_rate", "m2_acceptance_rate")
             @test all(0 .<= chain[Symbol(name)] .<= 1)

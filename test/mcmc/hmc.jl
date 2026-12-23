@@ -7,7 +7,6 @@ using Bijectors: Bijectors
 using Distributions: Bernoulli, Beta, Categorical, Dirichlet, Normal, Wishart, sample
 using DynamicPPL: DynamicPPL
 import ForwardDiff
-using MCMCChains: MCMCChains
 using HypothesisTests: ApproximateTwoSampleKSTest, pvalue
 import ReverseDiff
 using LinearAlgebra: I, dot, vec
@@ -187,7 +186,6 @@ using Turing
                 5;
                 discard_adapt=false,
                 initial_params=InitFromParams((x=init_x,)),
-                chain_type=MCMCChains.Chains,
             )
             @test chain[:x][1] == init_x
             chain = sample(
@@ -198,7 +196,6 @@ using Turing
                 5;
                 discard_adapt=false,
                 initial_params=(fill(InitFromParams((x=init_x,)), 5)),
-                chain_type=MCMCChains.Chains,
             )
             @test all(chain[:x][1, :] .== init_x)
         end
@@ -219,7 +216,6 @@ using Turing
             nadapts=0,
             discard_adapt=false,
             initial_state=loadstate(chn1),
-            chain_type=MCMCChains.Chains,
         )
         # if chn2 uses initial_state, its first sample should be somewhere around 5. if
         # initial_state isn't used, it will be sampled from [-2, 2] so this test should fail
