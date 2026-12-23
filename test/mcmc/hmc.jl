@@ -6,7 +6,6 @@ import AbstractMCMC
 using Bijectors: Bijectors
 using Distributions: Bernoulli, Beta, Categorical, Dirichlet, Normal, Wishart, sample
 using DynamicPPL: DynamicPPL
-using FlexiChains: FlexiChains
 import ForwardDiff
 using HypothesisTests: ApproximateTwoSampleKSTest, pvalue
 import ReverseDiff
@@ -154,16 +153,16 @@ using Turing
         isdone(rng, model, spl, samples, state, i; kwargs...) = i > 5
         @test_throws "needs `nadapts`" sample(gdemo_default, NUTS(), isdone)
         c3 = sample(StableRNG(seed), gdemo_default, NUTS(5, 0.8), isdone)
-        @test FlexiChains.iter_indices(c3) == 6:10
+        @test c3.iterations == 6:10
     end
 
     @testset "AHMC resize" begin
         alg1 = Gibbs(:m => PG(10), :s => NUTS(100, 0.65))
         alg2 = Gibbs(:m => PG(10), :s => HMC(0.1, 3))
         alg3 = Gibbs(:m => PG(10), :s => HMCDA(100, 0.65, 0.3))
-        @test sample(StableRNG(seed), gdemo_default, alg1, 10) isa VNChain
-        @test sample(StableRNG(seed), gdemo_default, alg2, 10) isa VNChain
-        @test sample(StableRNG(seed), gdemo_default, alg3, 10) isa VNChain
+        sample(StableRNG(seed), gdemo_default, alg1, 10)
+        sample(StableRNG(seed), gdemo_default, alg2, 10)
+        sample(StableRNG(seed), gdemo_default, alg3, 10)
     end
 
     # issue #1923
@@ -172,8 +171,8 @@ using Turing
         res1 = sample(StableRNG(seed), gdemo_default, alg, 10)
         res2 = sample(StableRNG(seed), gdemo_default, alg, 10)
         res3 = sample(StableRNG(seed), gdemo_default, alg, 10)
-        @test FlexiChains.has_same_data(res1, res2)
-        @test FlexiChains.has_same_data(res1, res3)
+        @test res1.samples == res2.samples
+        @test res1.samples == res3.samples
     end
 
     @testset "initial params are respected" begin
@@ -216,7 +215,7 @@ using Turing
             10;
             nadapts=0,
             discard_adapt=false,
-            initial_state=only(loadstate(chn1)),
+            initial_state=loadstate(chn1),
         )
         # if chn2 uses initial_state, its first sample should be somewhere around 5. if
         # initial_state isn't used, it will be sampled from [-2, 2] so this test should fail

@@ -8,7 +8,6 @@ using AdvancedMH: AdvancedMH
 using Distributions: sample
 using Distributions.FillArrays: Zeros
 using DynamicPPL: DynamicPPL
-using FlexiChains: FlexiChains
 using ForwardDiff: ForwardDiff
 using LinearAlgebra: LinearAlgebra
 using LogDensityProblems: LogDensityProblems
@@ -141,7 +140,6 @@ using Turing.Inference: AdvancedHMC
     chn = sample(
         model, externalsampler(MySampler()), 10; initial_params=InitFromParams((a=a, b=b))
     )
-    @test chn isa VNChain
     @test all(chn[@varname(a)] .== a)
     @test all(chn[@varname(b)] .== b)
     expected_logpdf = logpdf(Beta(2, 2), a) + logpdf(Normal(a), b)
@@ -325,7 +323,7 @@ end
                 test_sampler_analytical(
                     [model],
                     sampler_ext,
-                    2_000;
+                    8_000;
                     rtol=0.2,
                     sampler_name="AdvancedHMC",
                     sample_kwargs...,
@@ -353,12 +351,12 @@ end
                 return 1.0 ~ Normal(only_float64(x), 1)
             end
             sampler = AdvancedMH.RWMH(MvNormal([0.1;;]))
-            @test sample(
+            sample(
                 nondifferentiable(),
                 externalsampler(sampler; adtype=ADTypes.NoAutoDiff(), unconstrained=false),
                 10;
                 progress=false,
-            ) isa VNChain
+            )
         end
 
         @testset "RWMH" begin
@@ -397,7 +395,7 @@ end
                     num_warmup=2_000,
                     progress=false,
                 )
-                @test mean(chn[FlexiChains.Extra(:accepted)]) > 0.01
+                @test mean(chn[:accepted]) > 0.01
             end
 
             @testset "logp is set correctly" begin

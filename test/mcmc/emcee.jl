@@ -7,7 +7,6 @@ using Distributions: sample
 using DynamicPPL: DynamicPPL
 using Random: Random, Xoshiro
 using StableRNGs: StableRNG
-using FlexiChains: FlexiChains
 using LinearAlgebra: I
 using MCMCChains: MCMCChains
 using Test: @test, @test_throws, @testset
@@ -39,7 +38,7 @@ using Turing
         chain1 = sample(rng1, gdemo_default, spl, 1)
         rng2 = Xoshiro(1234)
         chain2 = sample(rng2, gdemo_default, spl, 1)
-        @test FlexiChains.has_same_data(chain1, chain2)
+        @test chain1.samples == chain2.samples
 
         initial_nt = DynamicPPL.InitFromParams((s=2.0, m=1.0))
         # Initial parameters have to be specified for every walker
@@ -52,6 +51,16 @@ using Turing
         chain = sample(gdemo_default, spl, 1; initial_params=fill(initial_nt, nwalkers))
         @test chain[:s] == fill(2.0, 1, nwalkers)
         @test chain[:m] == fill(1.0, 1, nwalkers)
+    end
+
+    @testset "resume" begin
+        spl = Emcee(4)
+        output = sample(Xoshiro(7), gdemo_default, spl, 5; save_state=true)
+        resumed = sample(Xoshiro(8), gdemo_default, spl, 5; initial_state=loadstate(output))
+        expected = sample(
+            Xoshiro(8), gdemo_default, spl, 5; initial_state=first(loadstate(output))
+        )
+        @test resumed.samples == expected.samples
     end
 
     @testset "chain_type" begin

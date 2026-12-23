@@ -14,7 +14,6 @@ using Bijectors: Bijectors
 using Distributions: Distributions, InverseGamma, Normal
 using Distributions: sample
 using DynamicPPL: DynamicPPL
-using FlexiChains: FlexiChains
 using ForwardDiff: ForwardDiff
 using LinearAlgebra: LinearAlgebra
 using Random: Random, Xoshiro
@@ -484,7 +483,7 @@ end
     )
     chain1 = sample(Xoshiro(23), gdemo_default, sampler1, 10)
     chain2 = sample(Xoshiro(23), gdemo_default, sampler1, 10)
-    @test FlexiChains.has_same_data(chain1, chain2)
+    @test chain1.samples == chain2.samples
 end
 
 @testset "Gibbs warmup" begin
@@ -603,12 +602,12 @@ end
             @varname(s) => RepeatSampler(HMC(0.1, 5), 3),
             @varname(m) => RepeatSampler(PG(10), 2),
         )
-        @test sample(gdemo_default, s1, N) isa VNChain
-        @test sample(gdemo_default, s2, N) isa VNChain
-        @test sample(gdemo_default, s3, N) isa VNChain
-        @test sample(gdemo_default, s4, N) isa VNChain
-        @test sample(gdemo_default, s5, N) isa VNChain
-        @test sample(gdemo_default, s6, N) isa VNChain
+        sample(gdemo_default, s1, N)
+        sample(gdemo_default, s2, N)
+        sample(gdemo_default, s3, N)
+        sample(gdemo_default, s4, N)
+        sample(gdemo_default, s5, N)
+        sample(gdemo_default, s6, N)
     end
 
     # Test various combinations of samplers against models for which we know the analytical
@@ -689,22 +688,14 @@ end
         end
         model = gdemo_copy()
 
-        function AbstractMCMC.bundle_samples(
-            samples::Vector, ::typeof(model), ::Gibbs, state, ::Type{VNChain}; kwargs...
-        )
-            @nospecialize
-            samples isa Vector{<:DynamicPPL.ParamsWithStats} ||
-                error("incorrect transitions")
-            return nothing
-        end
-
         function callback(rng, model, sampler, sample, state, i; kwargs...)
             sample isa DynamicPPL.ParamsWithStats || error("incorrect sample")
             return nothing
         end
 
         alg = Gibbs(:s => MH(), :m => HMC(0.2, 4))
-        @test sample(model, alg, 100; callback=callback) === nothing
+        chain = sample(model, alg, 100; callback=callback)
+        @test chain.samples isa AbstractMatrix{<:DynamicPPL.ParamsWithStats}
     end
 
     @testset "dynamic model needs a sampler built for varying dimension" begin
@@ -1006,16 +997,16 @@ end
         @test (0, 1) in transitions
 
         # Both states of `b` are visited, so the chain is not stuck in one dimension.
-        @test length(unique(skipmissing(chn[@varname(b)]))) == 2
+        @test length(unique(chn[@varname(b)])) == 2
 
-        theta1_samples = collect(skipmissing(chn[@varname(θ[1])]))
+        theta1_samples = vec(chn[@varname(θ[1])])
         @test all(isfinite, theta1_samples)
         @test std(theta1_samples) > 0.1
 
-        # `θ[2]` exists only while `b == 1`, so the chain holds both missing and present values.
-        theta2_samples = chn[@varname(θ[2])]
-        @test any(ismissing, theta2_samples)
-        @test any(!ismissing, theta2_samples)
+        # `θ[2]` exists only while `b == 1`, so both presence states must occur.
+        present = [haskey(d.params, @varname(θ[2])) for d in chn.samples]
+        @test any(present)
+        @test !all(present)
     end
 
     @testset "Demo model" begin
@@ -1185,15 +1176,12 @@ end
             10;
             progress=false,
         )
-        # HMC's diagnostics are prefixed with the variables that component samples. As for a
-        # standalone HMC chain, the initial step has no stats, so the first entry is missing.
-        acceptance = collect(skipmissing(vec(chn[Symbol("h_acceptance_rate")])))
-        @test length(acceptance) == 9
+        # HMC's diagnostics are prefixed with its variables; the initial step has no stats.
+        rest = chn[2:end, :]
+        acceptance = vec(rest[:h_acceptance_rate])
         @test all(0 .<= acceptance .<= 1)
-        @test all(>(0), collect(skipmissing(vec(chn[Symbol("h_n_steps")]))))
-        accepted = collect(skipmissing(vec(chn[Symbol("m_accepted")])))
-        @test length(accepted) == 10
-        @test all(a -> a isa Bool, accepted)
+        @test all(>(0), rest[:h_n_steps])
+        @test all(a -> a isa Bool, chn[:m_accepted])
 
         # Components sampling the same variables are distinguished by their index.
         chn2 = sample(
@@ -1205,8 +1193,8 @@ end
             5;
             progress=false,
         )
-        @test !isempty(collect(skipmissing(vec(chn2[Symbol("h_1_acceptance_rate")]))))
-        @test !isempty(collect(skipmissing(vec(chn2[Symbol("h_2_acceptance_rate")]))))
+        @test haskey(chn2.samples[end].stats, :h_1_acceptance_rate)
+        @test haskey(chn2.samples[end].stats, :h_2_acceptance_rate)
 
         # Statistic names must not parse as variable names: chain packages read variable
         # structure back out of them, so a stat called `x[1]_acceptance_rate` would be served
@@ -1225,7 +1213,8 @@ end
             progress=false,
         )
         stat_names = filter(
-            n -> occursin("acceptance_rate", string(n)), string.(collect(keys(chn3)))
+            n -> occursin("acceptance_rate", string(n)),
+            string.(collect(keys(chn3.samples[end].stats))),
         )
         @test length(stat_names) == 2
         @test !any(
@@ -1605,7 +1594,7 @@ end
             progress=false,
         )
         @test size(chn, 1) == 2000
-        @test any(!ismissing, chn[@varname(z)])
+        @test any(d -> haskey(d.params, @varname(z)), chn.samples)
         xs = vec(chn[@varname(x)])
         @test count(>(0), xs) / length(xs) ≈ 0.5 atol = 0.06
 
@@ -1672,9 +1661,7 @@ end
         chn = sample(
             Xoshiro(1), colon_eq_plain(), Gibbs(@varname(m) => MH()), 10; progress=false
         )
-        @test all(
-            ≈(100), collect(skipmissing(vec(chn[@varname(n)]))) .- vec(chn[@varname(m)])
-        )
+        @test all(≈(100), chn[@varname(n)] .- chn[@varname(m)])
     end
 
     @testset "an array whose length is itself sampled" begin
@@ -1767,9 +1754,9 @@ end
         end
         model = model1()
         spl = Gibbs(@varname(x[1]) => HMC(0.5, 10), @varname(y.a) => MH())
-        @test sample(model, spl, 10) isa VNChain
+        sample(model, spl, 10)
         spl = Gibbs((@varname(x[1]), @varname(y.a)) => HMC(0.5, 10))
-        @test sample(model, spl, 10) isa VNChain
+        sample(model, spl, 10)
     end
 
     @testset "submodels" begin
@@ -1783,9 +1770,9 @@ end
         spl = Gibbs(
             @varname(a.x) => HMC(0.5, 10), @varname(b.x) => MH(), @varname(x) => MH()
         )
-        @test sample(model, spl, 10) isa VNChain
+        sample(model, spl, 10)
         spl = Gibbs((@varname(a.x), @varname(b.x), @varname(x)) => MH())
-        @test sample(model, spl, 10) isa VNChain
+        sample(model, spl, 10)
 
         @testset "regression test for #2798" begin
             @model function vect_inner()
@@ -1911,7 +1898,7 @@ end
             progress=false,
         )
         for name in ("m1_acceptance_rate", "m2_acceptance_rate")
-            @test !isempty(collect(skipmissing(vec(chain[Symbol(name)]))))
+            @test all(0 .<= chain[Symbol(name)] .<= 1)
         end
     end
 

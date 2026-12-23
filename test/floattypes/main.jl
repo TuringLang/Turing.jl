@@ -41,14 +41,14 @@ function test_with_type(::Type{T}) where {T}
         # MH and Prior work
         @testset "$spl" for spl in (MH(), Prior(), Gibbs(:x => MH()))
             chn = sample(f(), spl, 10; progress=false)
-            @test eltype(chn[@varname(x)]) == T
+            @test eltype(map(draw -> draw.params[@varname(x)], chn.samples)) == T
         end
 
         # Known failures (note MH([1.0;;]) is really externalsampler with AdvancedMH)
         if T != Float64
             @testset "$spl" for spl in (ESS(), MH([1.0;;]))
                 chn = sample(f(), spl, 10; progress=false)
-                @test_broken eltype(chn[@varname(x)]) == T
+                @test_broken eltype(map(draw -> draw.params[@varname(x)], chn.samples)) == T
             end
 
             # AdvancedHMC straight up errors :-(

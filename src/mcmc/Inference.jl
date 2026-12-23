@@ -16,7 +16,6 @@ using DynamicPPL:
     Model,
     DefaultContext
 using Distributions, Libtask, Bijectors
-using FlexiChains: FlexiChains, VNChain
 using LinearAlgebra
 using ..Turing: Turing
 using StatsFuns: logsumexp
@@ -58,18 +57,37 @@ export Hamiltonian,
     init_strategy,
     loadstate
 
-const DEFAULT_CHAIN_TYPE = VNChain
+const DEFAULT_CHAIN_TYPE = SamplingOutput
 
 """
-    Turing.loadstate(chain::FlexiChain{<:VarName})
+    loadstate(output::AbstractMCMC.SamplingOutput)
 
-Extracts the last sampler state from a `FlexiChain`. This is the same function as 
-[`FlexiChains.last_sampler_state`](@ref).
+Return the final sampler state saved in `output`.
 
-$(FlexiChains._INITIAL_STATE_DOCSTRING)
+For one chain, return its state; for several chains, return a vector with one state per
+chain. Resume with `sample(...; initial_state=loadstate(output))`.
+
+For `Emcee`, each walker column repeats its ensemble's state; resume several ensembles with
+`initial_state=loadstate(output)[1:n_walkers:end]`.
+
+A state that is itself an array, such as a sampler storing only `[x]`, is read as one state
+per element when resuming one chain with `MCMCSerial` or `MCMCThreads`. Wrap it instead:
+
+```julia
+sample(model, spl, MCMCSerial(), N, 1; initial_state=[loadstate(output)])
+```
+
+States are saved only by `sample(...; save_state=true)`. `loadstate` throws an
+`ArgumentError` if any chain lacks one.
 """
-function loadstate(chain::VNChain)
-    return FlexiChains.last_sampler_state(chain)
+function loadstate(output::SamplingOutput)
+    any(ismissing, output.sampler_states) && throw(
+        ArgumentError(
+            "the output does not contain the final state of the sampler; to save the final state you must sample with `save_state=true`",
+        ),
+    )
+    states = output.sampler_states
+    return length(states) == 1 ? only(states) : states
 end
 
 """
@@ -82,7 +100,7 @@ To save the final state of the sampler, you must use `sample(...; save_state=tru
 argument was not used during sampling, calling `loadstate` will throw an error.
 """
 function loadstate(chain::AbstractMCMC.AbstractChains)
-    # Unsupported without `info` (as for `SamplingOutput`): throw as if no method matched.
+    # Unsupported without `info`: throw as if no method matched.
     hasproperty(chain, :info) || throw(MethodError(loadstate, (chain,)))
     if !haskey(chain.info, :samplerstate)
         throw(

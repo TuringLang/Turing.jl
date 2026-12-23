@@ -127,25 +127,15 @@ post_sample_hook(chain, ::AbstractSampler; kwargs...) = nothing
 # A second `post_sample_hook` call would invoke user hooks typed on `Any` twice.
 warn_divergences(output, ::AbstractSampler; verbose) = nothing
 
-# A bundler takes the final state, which `SamplingOutput` keeps only under `save_state=true`;
-# the last callback gets it with the bundler's keywords.
-function mcmcsample_and_bundle(rng, model, spl, N; chain_type, callback=nothing, kwargs...)
-    final = Ref{Any}()
-    function capture(rng, model, spl, sample, state, i; kwargs...)
-        # With a fixed `N`, the callback with `i == N` is the last.
-        (N isa Integer && i < N) || (final[] = (state, kwargs))
-        callback === nothing || callback(rng, model, spl, sample, state, i; kwargs...)
-        return nothing
-    end
-    direct = chain_type <: SamplingOutput
+function mcmcsample_and_bundle(rng, model, spl, N; chain_type, kwargs...)
+    check_chain_type(chain_type)
     output = AbstractMCMC.mcmcsample(
         rng,
         model,
         spl,
         N;
         kwargs...,
-        callback=direct ? callback : capture,
-        chain_type=direct ? chain_type : SamplingOutput,
+        chain_type=chain_type <: SamplingOutput ? chain_type : SamplingOutput,
     )
     # `_bundle_samples` returns a container that is not a vector or matrix unchanged.
     output isa SamplingOutput || throw(
@@ -154,32 +144,18 @@ function mcmcsample_and_bundle(rng, model, spl, N; chain_type, callback=nothing,
         ),
     )
     warn_divergences(output, spl; verbose=kwargs[:verbose])
-    direct && return output
-    state, bundle_kwargs = final[]
-    return bundle_output(output, model, spl, state, chain_type; bundle_kwargs...)
+    return convert(chain_type, output)
 end
 
-function bundle_output(output::SamplingOutput, model, spl, state, chain_type; kwargs...)
-    function bundle(samples, column)
-        return AbstractMCMC.bundle_samples(
-            samples,
-            model,
-            spl,
-            state,
-            chain_type;
-            stats=output.sampling_stats[column],
-            discard_initial=first(output.iterations) - 1,
-            thinning=Base.step(output.iterations),
-            kwargs...,
-        )
-    end
-    size(output, 2) == 1 && return bundle(vec(output.samples), 1)
-    # `chainscat` needs `AbstractChains`; other types get each iteration's draws as one vector.
-    chain_type <: AbstractMCMC.AbstractChains ||
-        return bundle(map(collect, eachrow(output.samples)), 1)
-    return AbstractMCMC.chainscat(
-        map(j -> bundle(output.samples[:, j], j), axes(output.samples, 2))...
+check_chain_type(::Type{Vector{T}}) where {T} = nothing
+check_chain_type(::Type{Matrix{T}}) where {T} = nothing
+function check_chain_type(chain_type)
+    (chain_type === Any || chain_type <: AbstractArray) && throw(
+        ArgumentError(
+            "`chain_type=$chain_type` is not supported; omit it for a `SamplingOutput`, or pass `Vector{Any}` or `Matrix{Any}` for the draws or a chain type such as `MCMCChains.Chains2`",
+        ),
     )
+    return nothing
 end
 
 #########################################
@@ -242,26 +218,33 @@ function AbstractMCMC.sample(
     check_model::Bool=true,
     verbose::Bool=true,
     initial_params=fill(init_strategy(spl), n_chains),
+    initial_state=nothing,
     kwargs...,
 )
+    check_chain_type(chain_type)
     check_model && Turing._check_model(model, spl)
     if !(initial_params isa AbstractVector) || length(initial_params) != n_chains
         errmsg = "`initial_params` must be an AbstractVector of length `n_chains`; one element per chain"
         throw(ArgumentError(errmsg))
     end
-    chain = AbstractMCMC.mcmcsample(
+    if n_chains == 1 && initial_state !== nothing && !(initial_state isa AbstractArray)
+        initial_state = [initial_state]
+    end
+    output = AbstractMCMC.mcmcsample(
         rng,
         model,
         spl,
         ensemble,
         N,
         n_chains;
-        chain_type,
+        chain_type=chain_type <: SamplingOutput ? chain_type : SamplingOutput,
         check_model=false, # no need to check again
         initial_params=map(Turing._convert_initial_params, initial_params),
+        initial_state,
         verbose,
         kwargs...,
     )
+    chain = convert(chain_type, output)
     post_sample_hook(chain, spl; verbose)
     return chain
 end

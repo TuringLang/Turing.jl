@@ -1,9 +1,8 @@
-# Test basic properties of sampling with FlexiChains.jl.
-module TuringFlexiChainsTests
+# Test sampling with each `chain_type`.
+module TuringChainsTests
 
 using AbstractMCMC: AbstractMCMC
 using DynamicPPL
-using FlexiChains: FlexiChains, FlexiChain, VNChain, Parameter, Extra
 using MCMCChains: MCMCChains
 using Random: Random, Xoshiro
 using Test
@@ -40,7 +39,7 @@ function AbstractMCMC.step(
 end
 
 function Turing.Inference.post_sample_hook(
-    chain::Union{VNChain,MCMCChains.Chains,AbstractMCMC.SamplingOutput},
+    chain::Union{MCMCChains.Chains,AbstractMCMC.SamplingOutput},
     sampler::StaticSampler;
     kwargs...,
 )
@@ -55,7 +54,7 @@ end
 @testset verbose = true "chains.jl" begin
     @testset "post_sample_hook receives the returned chain" begin
         @model hook_model() = x ~ Normal()
-        for chain_type in (VNChain, MCMCChains.Chains, AbstractMCMC.SamplingOutput)
+        for chain_type in (MCMCChains.Chains, AbstractMCMC.SamplingOutput)
             for args in ((3,), (MCMCSerial(), 3, 2))
                 hook = Ref{Any}()
                 chain = sample(hook_model(), StaticSampler(hook), args...; chain_type)
@@ -73,11 +72,6 @@ end
         model = demomodel(1.5)
 
         @testset "single-chain sampling" begin
-            @testset "FlexiChains" begin
-                chn = sample(model, NUTS(), 100; chain_type=VNChain, verbose=false)
-                @test chn isa VNChain
-                @test size(chn) == (100, 1)
-            end
             @testset "MCMCChains" begin
                 chn = sample(
                     model, NUTS(), 100; chain_type=MCMCChains.Chains, verbose=false
@@ -89,13 +83,6 @@ end
         end
 
         @testset "multi-chain sampling" begin
-            @testset "FlexiChains" begin
-                chn = sample(
-                    model, NUTS(), MCMCSerial(), 100, 3; chain_type=VNChain, verbose=false
-                )
-                @test chn isa VNChain
-                @test size(chn) == (100, 3)
-            end
             @testset "MCMCChains" begin
                 chn = sample(
                     model,
@@ -114,20 +101,6 @@ end
 
         @testset "rng is respected" begin
             @testset "single-chain" begin
-                @testset "FlexiChains" begin
-                    chn1 = sample(
-                        Xoshiro(468), model, NUTS(), 100; chain_type=VNChain, verbose=false
-                    )
-                    chn2 = sample(
-                        Xoshiro(468), model, NUTS(), 100; chain_type=VNChain, verbose=false
-                    )
-                    @test FlexiChains.has_same_data(chn1, chn2)
-                    chn3 = sample(
-                        Xoshiro(469), model, NUTS(), 100; chain_type=VNChain, verbose=false
-                    )
-                    @test !FlexiChains.has_same_data(chn1, chn3)
-                end
-
                 @testset "MCMCChains" begin
                     chn1 = sample(
                         Xoshiro(468),
@@ -159,14 +132,6 @@ end
             end
 
             @testset "single-chain with seed!" begin
-                @testset "FlexiChains" begin
-                    Random.seed!(468)
-                    chn1 = sample(model, NUTS(), 100; chain_type=VNChain, verbose=false)
-                    Random.seed!(468)
-                    chn2 = sample(model, NUTS(), 100; chain_type=VNChain, verbose=false)
-                    @test FlexiChains.has_same_data(chn1, chn2)
-                end
-
                 @testset "MCMCChains" begin
                     Random.seed!(468)
                     chn1 = sample(
@@ -181,41 +146,6 @@ end
             end
 
             @testset "multi-chain" begin
-                @testset "FlexiChains" begin
-                    chn1 = sample(
-                        Xoshiro(468),
-                        model,
-                        NUTS(),
-                        MCMCSerial(),
-                        100,
-                        3;
-                        chain_type=VNChain,
-                        verbose=false,
-                    )
-                    chn2 = sample(
-                        Xoshiro(468),
-                        model,
-                        NUTS(),
-                        MCMCSerial(),
-                        100,
-                        3;
-                        chain_type=VNChain,
-                        verbose=false,
-                    )
-                    @test FlexiChains.has_same_data(chn1, chn2)
-                    chn3 = sample(
-                        Xoshiro(469),
-                        model,
-                        NUTS(),
-                        MCMCSerial(),
-                        100,
-                        3;
-                        chain_type=VNChain,
-                        verbose=false,
-                    )
-                    @test !FlexiChains.has_same_data(chn1, chn3)
-                end
-
                 @testset "MCMCChains" begin
                     chn1 = sample(
                         Xoshiro(468),
@@ -261,11 +191,6 @@ end
                 return b ~ Normal()
             end
 
-            @testset "FlexiChains" begin
-                chn = sample(f(), NUTS(), 10; chain_type=VNChain, verbose=false)
-                @test FlexiChains.parameters(chn) == [@varname(a), @varname(x), @varname(b)]
-            end
-
             @testset "MCMCChains" begin
                 chn = sample(f(), NUTS(), 10; chain_type=MCMCChains.Chains, verbose=false)
                 chn = MCMCChains.get_sections(chn, :parameters)
@@ -275,11 +200,6 @@ end
 
         @testset "with another sampler: $spl_name" for (spl_name, spl) in
                                                        [("MH", MH()), ("HMC", HMC(0.1, 10))]
-            @testset "FlexiChains" begin
-                chn = sample(model, spl, 20; chain_type=VNChain, verbose=false)
-                @test chn isa VNChain
-                @test size(chn) == (20, 1)
-            end
             @testset "MCMCChains" begin
                 chn = sample(model, spl, 20; chain_type=MCMCChains.Chains, verbose=false)
                 @test chn isa MCMCChains.Chains
@@ -287,111 +207,25 @@ end
                 @test size(chn)[3] == 1
             end
         end
-
-        @testset "FlexiChains with a custom sampler" begin
-            # Set up the sampler itself.
-            struct S <: AbstractMCMC.AbstractSampler end
-            struct Tn end
-            AbstractMCMC.step(
-                rng::Random.AbstractRNG,
-                model::DynamicPPL.Model,
-                ::S,
-                state=nothing;
-                kwargs...,
-            ) = (Tn(), nothing)
-            # Get it to work with FlexiChains
-            FlexiChains.to_vnt_and_stats(::Tn) = (VarNamedTuple(; x=1), (; b="hi"))
-            # Then we should be able to sample
-            chn = sample(model, S(), 20; chain_type=VNChain)
-            @test chn isa VNChain
-            @test size(chn) == (20, 1)
-            @test all(x -> x == 1, vec(chn[@varname(x)]))
-            @test all(x -> x == "hi", vec(chn[Extra(:b)]))
-        end
-    end
-
-    @testset "FlexiChains  metadata" begin
-        @testset "sampling time exists" begin
-            @model f() = x ~ Normal()
-            model = f()
-
-            @testset "single chain" begin
-                chn = sample(model, NUTS(), 100; chain_type=VNChain, verbose=false)
-                @test only(FlexiChains.sampling_time(chn)) isa AbstractFloat
-            end
-            @testset "multiple chain" begin
-                chn = sample(
-                    model, NUTS(), MCMCThreads(), 100, 3; chain_type=VNChain, verbose=false
-                )
-                @test FlexiChains.sampling_time(chn) isa AbstractVector{<:AbstractFloat}
-                @test length(FlexiChains.sampling_time(chn)) == 3
-            end
-        end
-
-        @testset "save_state and initial_state" begin
-            @model f() = x ~ Normal()
-            model = f()
-
-            @testset "single chain" begin
-                chn1 = sample(
-                    model,
-                    StaticSampler(),
-                    10;
-                    chain_type=VNChain,
-                    verbose=false,
-                    save_state=true,
-                )
-                # check that the sampler state is stored
-                @test only(FlexiChains.last_sampler_state(chn1)) isa
-                    DynamicPPL.VarNamedTuple
-                # check that it can be resumed from
-                chn2 = sample(
-                    model,
-                    StaticSampler(),
-                    10;
-                    chain_type=VNChain,
-                    verbose=false,
-                    initial_state=only(FlexiChains.last_sampler_state(chn1)),
-                )
-                # check that it did reuse the previous state
-                xval = chn1[@varname(x)][end]
-                @test all(x -> x == xval, chn2[@varname(x)])
-            end
-
-            @testset "multiple chain" begin
-                chn1 = sample(
-                    model,
-                    StaticSampler(),
-                    MCMCThreads(),
-                    10,
-                    3;
-                    chain_type=VNChain,
-                    verbose=false,
-                    save_state=true,
-                )
-                # check that the sampler state is stored
-                @test FlexiChains.last_sampler_state(chn1) isa
-                    AbstractVector{<:DynamicPPL.VarNamedTuple}
-                @test length(FlexiChains.last_sampler_state(chn1)) == 3
-                # check that it can be resumed from
-                chn2 = sample(
-                    model,
-                    StaticSampler(),
-                    MCMCThreads(),
-                    10,
-                    3;
-                    chain_type=VNChain,
-                    verbose=false,
-                    initial_state=FlexiChains.last_sampler_state(chn1),
-                )
-                # check that it did reuse the previous state
-                xval = chn1[@varname(x)][end, :]
-                @test all(i -> chn2[@varname(x)][i, :] == xval, 1:10)
-            end
-        end
     end
 
     @testset "MCMCChains metadata" begin
+        @testset "Chains2 iterations" begin
+            @model f() = x ~ Normal()
+            for args in ((10,), (MCMCSerial(), 10, 2))
+                chain = sample(
+                    f(),
+                    MH(),
+                    args...;
+                    chain_type=MCMCChains.Chains2,
+                    discard_initial=5,
+                    thinning=2,
+                )
+                @test chain isa MCMCChains.Chains2
+                @test chain.iterations == 6:2:24
+            end
+        end
+
         @testset "save_state and initial_state" begin
             @model f() = x ~ Normal()
             model = f()
@@ -461,13 +295,13 @@ end
     end
     model = demomodel(1.5)
 
-    chn_flexi = sample(Xoshiro(468), model, NUTS(), 100; chain_type=VNChain, verbose=false)
+    output = sample(Xoshiro(468), model, NUTS(), 100; verbose=false)
     chn_mcmc = sample(
         Xoshiro(468), model, NUTS(), 100; chain_type=MCMCChains.Chains, verbose=false
     )
-    @test vec(chn_flexi[@varname(m)]) == vec(chn_mcmc[:m])
+    @test vec(output[@varname(m)]) == vec(chn_mcmc[:m])
     for lp_type in [:logprior, :loglikelihood, :logjoint]
-        @test vec(chn_flexi[Extra(lp_type)]) == vec(chn_mcmc[lp_type])
+        @test vec(output[lp_type]) == vec(chn_mcmc[lp_type])
     end
 end
 

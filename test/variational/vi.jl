@@ -10,7 +10,6 @@ using Distributions: Dirichlet, Normal
 using DynamicPPL: DynamicPPL
 using LinearAlgebra
 using LogDensityProblems: LogDensityProblems
-using FlexiChains: VNChain, FlexiChain, Parameter
 using Random
 import ReverseDiff
 using StableRNGs: StableRNG
@@ -112,7 +111,9 @@ using Turing.Variational
 
         N = 1000
         samples = rand(rng, result, N)
-        chn = AbstractMCMC.from_samples(VNChain, hcat(samples))
+        chn = AbstractMCMC.SamplingOutput(
+            hcat(DynamicPPL.ParamsWithStats.(samples, Ref((;))))
+        )
 
         check_gdemo(chn; atol=0.5)
     end
