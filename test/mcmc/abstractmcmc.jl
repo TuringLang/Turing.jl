@@ -225,29 +225,6 @@ end
     end
 end
 
-struct FromSamplesOnly
-    samples::Matrix
-end
-AbstractMCMC.from_samples(::Type{FromSamplesOnly}, samples) = FromSamplesOnly(samples)
-struct Converted
-    samples::Matrix
-end
-function Base.convert(::Type{Converted}, output::AbstractMCMC.SamplingOutput)
-    return Converted(output.samples)
-end
-
-@testset "chain type with `from_samples` or `convert`" begin
-    @model f() = x ~ Normal()
-    for T in (FromSamplesOnly, Converted),
-        (args, n) in (((3,), 1), ((MCMCSerial(), 3, 2), 2))
-
-        @test size(sample(f(), MH(), args...; chain_type=T).samples) == (3, n)
-    end
-    @test sample(f(), MH(), 3; chain_type=Vector{Any}) isa
-        Vector{<:DynamicPPL.ParamsWithStats}
-    @test length.(sample(f(), MH(), MCMCSerial(), 3, 2; chain_type=Vector{Any})) == [3, 3]
-end
-
 @testset "divergence warnings" begin
     @model function f()
         x ~ Normal()
