@@ -1,7 +1,6 @@
 # Test sampling with each `chain_type`.
 module TuringChainsTests
 
-using ..NumericalTests: draws_of
 using AbstractMCMC: AbstractMCMC
 using DynamicPPL
 using MCMCChains: MCMCChains
@@ -300,9 +299,9 @@ end
     chn_mcmc = sample(
         Xoshiro(468), model, NUTS(), 100; chain_type=MCMCChains.Chains, verbose=false
     )
-    @test vec(draws_of(output, @varname(m))) == vec(chn_mcmc[:m])
+    @test vec(output[@varname(m)]) == vec(chn_mcmc[:m])
     for lp_type in [:logprior, :loglikelihood, :logjoint]
-        @test vec(draws_of(output, lp_type)) == vec(chn_mcmc[lp_type])
+        @test vec(output[lp_type]) == vec(chn_mcmc[lp_type])
     end
 end
 

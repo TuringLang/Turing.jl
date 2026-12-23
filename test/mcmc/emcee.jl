@@ -1,7 +1,7 @@
 module EmceeTests
 
 using ..Models: gdemo_default
-using ..NumericalTests: check_gdemo, draws_of
+using ..NumericalTests: check_gdemo
 using AbstractMCMC: SamplingOutput
 using Distributions: sample
 using DynamicPPL: DynamicPPL
@@ -49,8 +49,8 @@ using Turing
 
         # Initial parameters
         chain = sample(gdemo_default, spl, 1; initial_params=fill(initial_nt, nwalkers))
-        @test draws_of(chain, @varname(s)) == fill(2.0, 1, nwalkers)
-        @test draws_of(chain, @varname(m)) == fill(1.0, 1, nwalkers)
+        @test chain[:s] == fill(2.0, 1, nwalkers)
+        @test chain[:m] == fill(1.0, 1, nwalkers)
     end
 
     @testset "chain_type" begin

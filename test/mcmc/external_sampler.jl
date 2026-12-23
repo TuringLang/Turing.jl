@@ -2,7 +2,6 @@ module ExternalSamplerTests
 
 using ..Models: gdemo_default
 using ..SamplerTestUtils: test_sampler_analytical
-using ..NumericalTests: draws_of
 using ADTypes: ADTypes
 using AbstractMCMC: AbstractMCMC
 using AdvancedMH: AdvancedMH
@@ -141,13 +140,13 @@ using Turing.Inference: AdvancedHMC
     chn = sample(
         model, externalsampler(MySampler()), 10; initial_params=InitFromParams((a=a, b=b))
     )
-    @test all(draws_of(chn, @varname(a)) .== a)
-    @test all(draws_of(chn, @varname(b)) .== b)
+    @test all(chn[@varname(a)] .== a)
+    @test all(chn[@varname(b)] .== b)
     expected_logpdf = logpdf(Beta(2, 2), a) + logpdf(Normal(a), b)
-    @test all(draws_of(chn, :logjoint) .== expected_logpdf)
-    @test all(draws_of(chn, :logprior) .== expected_logpdf)
-    @test all(draws_of(chn, :loglikelihood) .== 0.0)
-    @test all(draws_of(chn, :param_length) .== 2)
+    @test all(chn[:logjoint] .== expected_logpdf)
+    @test all(chn[:logprior] .== expected_logpdf)
+    @test all(chn[:loglikelihood] .== 0.0)
+    @test all(chn[:param_length] .== 2)
 
     @testset "array statistics preserve parameter columns" begin
         @model function array_parameter()
@@ -340,9 +339,7 @@ end
                 sampler; adtype=Turing.DEFAULT_ADTYPE, unconstrained=true
             )
             chn = sample(logp_check(), Gibbs(@varname(x) => sampler_ext), 100)
-            @test isapprox(
-                logpdf.(Normal(), draws_of(chn, @varname(x))), draws_of(chn, :logjoint)
-            )
+            @test isapprox(logpdf.(Normal(), chn[@varname(x)]), chn[:logjoint])
         end
     end
 
@@ -398,7 +395,7 @@ end
                     num_warmup=2_000,
                     progress=false,
                 )
-                @test mean(draws_of(chn, :accepted)) > 0.01
+                @test mean(chn[:accepted]) > 0.01
             end
 
             @testset "logp is set correctly" begin
@@ -407,9 +404,7 @@ end
                 sampler = initialize_mh_rw(model)
                 sampler_ext = externalsampler(sampler; unconstrained=true)
                 chn = sample(logp_check(), Gibbs(@varname(x) => sampler_ext), 100)
-                @test isapprox(
-                    logpdf.(Normal(), draws_of(chn, @varname(x))), draws_of(chn, :logjoint)
-                )
+                @test isapprox(logpdf.(Normal(), chn[@varname(x)]), chn[:logjoint])
             end
         end
 

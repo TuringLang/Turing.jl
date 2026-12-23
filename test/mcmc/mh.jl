@@ -12,7 +12,7 @@ using Turing
 using Turing.Inference: Inference
 
 using ..Models: gdemo_default, MoGtest_default
-using ..NumericalTests: check_MoGtest_default, check_gdemo, draws_of
+using ..NumericalTests: check_MoGtest_default, check_gdemo
 
 @testset "mh.jl" begin
     @info "Starting MH tests"
@@ -100,7 +100,7 @@ using ..NumericalTests: check_MoGtest_default, check_gdemo, draws_of
         end
         for spl in (MH(), MH([1.0;;]))
             chn = sample(f(), spl, 20)
-            @test draws_of(chn, @varname(y)) == draws_of(chn, @varname(x)) .^ 2
+            @test chn[:y] == chn[:x] .^ 2
         end
     end
 
@@ -181,8 +181,8 @@ using ..NumericalTests: check_MoGtest_default, check_gdemo, draws_of
         chn_big = sample(StableRNG(seed), mod, alg_big, 1_000)
 
         # Test that the small variance version is actually smaller.
-        variance_small = var(diff(draws_of(chn_small, @varname(μ[1])); dims=1))
-        variance_big = var(diff(draws_of(chn_big, @varname(μ[1])); dims=1))
+        variance_small = var(diff(chn_small[@varname(μ[1])]; dims=1))
+        variance_big = var(diff(chn_big[@varname(μ[1])]; dims=1))
         @test variance_small < variance_big / 100.0
     end
 
@@ -196,12 +196,12 @@ using ..NumericalTests: check_MoGtest_default, check_gdemo, draws_of
 
         chain = sample(StableRNG(seed), test(1), MH(), 5_000)
         for i in 1:5
-            @test mean(draws_of(chain, @varname(T[1][i]))) ≈ 0.2 atol = 0.01
+            @test mean(chain[@varname(T[1][i])]) ≈ 0.2 atol = 0.01
         end
 
         chain = sample(StableRNG(seed), test(10), MH(), 5_000)
         for j in 1:10, i in 1:5
-            @test mean(draws_of(chain, @varname(T[j][i]))) ≈ 0.2 atol = 0.01
+            @test mean(chain[@varname(T[j][i])]) ≈ 0.2 atol = 0.01
         end
     end
 
@@ -214,9 +214,9 @@ using ..NumericalTests: check_MoGtest_default, check_gdemo, draws_of
             uplo_sym = uplo == 'U' ? :U : :L
             for ((i, j), v) in zip(indices, values)
                 if uplo == 'U'  # Transpose
-                    @test mean(draws_of(chain, @varname(x.$uplo_sym[j, i]))) ≈ v atol = 0.01
+                    @test mean(chain[@varname(x.$uplo_sym[j, i])]) ≈ v atol = 0.01
                 else
-                    @test mean(draws_of(chain, @varname(x.$uplo_sym[i, j]))) ≈ v atol = 0.01
+                    @test mean(chain[@varname(x.$uplo_sym[i, j])]) ≈ v atol = 0.01
                 end
             end
         end

@@ -6,7 +6,6 @@ using DynamicPPL
 using Random
 using Turing
 using Test
-using ..NumericalTests: draws_of
 
 """
 Check that when sampling with `spl`, the resulting chain contains log-density
@@ -22,12 +21,11 @@ function test_chain_logp_metadata(spl)
     end
     chn = sample(f(), spl, 100)
     # Check that the log-prior term is calculated in unlinked space.
-    @test draws_of(chn, :logprior) ≈ logpdf.(LogNormal(), draws_of(chn, @varname(x)))
-    @test draws_of(chn, :loglikelihood) ≈ logpdf.(Normal.(draws_of(chn, @varname(x))), 1.0)
+    @test chn[:logprior] ≈ logpdf.(LogNormal(), chn[@varname(x)])
+    @test chn[:loglikelihood] ≈ logpdf.(Normal.(chn[@varname(x)]), 1.0)
     # This should always be true, but it also indirectly checks that the 
     # log-joint is also calculated in unlinked space.
-    @test draws_of(chn, :logjoint) ≈
-        draws_of(chn, :logprior) + draws_of(chn, :loglikelihood)
+    @test chn[:logjoint] ≈ chn[:logprior] + chn[:loglikelihood]
 end
 
 """
@@ -43,8 +41,8 @@ function test_rng_respected(spl)
     model = f(2.0)
     chn1 = sample(Xoshiro(468), model, spl, 100)
     chn2 = sample(Xoshiro(468), model, spl, 100)
-    @test isapprox(draws_of(chn1, @varname(x)), draws_of(chn2, @varname(x)))
-    @test isapprox(draws_of(chn1, @varname(y)), draws_of(chn2, @varname(y)))
+    @test isapprox(chn1[:x], chn2[:x])
+    @test isapprox(chn1[:y], chn2[:y])
 end
 
 """
@@ -97,7 +95,7 @@ function test_sampler_analytical(
             for vn_leaf in
                 AbstractPPL.varname_leaves(vn, AbstractPPL.getvalue(target_values, vn))
                 target_value = AbstractPPL.getvalue(target_values, vn_leaf)
-                chain_mean_value = mean(draws_of(chain, vn_leaf))
+                chain_mean_value = mean(chain[vn_leaf])
                 @test chain_mean_value ≈ target_value atol = atol rtol = rtol
             end
         end

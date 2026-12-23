@@ -1,7 +1,7 @@
 module HMCTests
 
 using ..Models: gdemo_default
-using ..NumericalTests: check_gdemo, check_numerical, draws_of
+using ..NumericalTests: check_gdemo, check_numerical
 import AbstractMCMC
 using Bijectors: Bijectors
 using Distributions: Bernoulli, Beta, Categorical, Dirichlet, Normal, Wishart, sample
@@ -69,7 +69,7 @@ using Turing
         n_samples = 1_000
 
         chain = sample(StableRNG(24), model_f, HMC(0.15, 7), n_samples)
-        @test isapprox(mean(draws_of(chain, @varname(v))), mean(dist); atol=0.2)
+        @test isapprox(mean(chain[@varname(v)]), mean(dist); atol=0.2)
     end
 
     @testset "multivariate support" begin
@@ -234,9 +234,7 @@ using Turing
         end
         model = vector_of_dirichlet()
         chain = sample(model, NUTS(), 1_000)
-        xs = vcat(
-            stack(draws_of(chain, @varname(xs[1]))), stack(draws_of(chain, @varname(xs[2])))
-        )
+        xs = vcat(stack(chain[@varname(xs[1])]), stack(chain[@varname(xs[2])]))
         @test mean(xs) ≈ 0.2
     end
 
@@ -327,8 +325,8 @@ using Turing
                     discard_adapt=false,
                     progress=false,
                 )
-                @test draws_of(chain, @varname(s))[1] == 1.0
-                @test draws_of(chain, @varname(x))[1] == 0.5
+                @test chain[@varname(s)][1] == 1.0
+                @test chain[@varname(x)][1] == 0.5
             end
         end
     end

@@ -2,7 +2,7 @@ module ParticleMCMCTests
 
 using ..Models: gdemo_default
 using ..SamplerTestUtils: test_chain_logp_metadata, test_rng_respected
-using ..NumericalTests: check_numerical, draws_of
+using ..NumericalTests: check_numerical
 using ..ExactSSM: ExactSSM
 using DynamicPPL: DynamicPPL, extract_priors, get_raw_values, getloglikelihood
 using Turing.Inference:
@@ -138,7 +138,7 @@ end
         check_numerical(chn_strat, [@varname(p)], [mean(exact)]; atol=0.1)
         check_numerical(chn_multi, [@varname(p)], [mean(exact)]; atol=0.1)
         # ...but the schemes are genuinely different, so the draws differ.
-        @test draws_of(chn_strat, @varname(p)) != draws_of(chn_multi, @varname(p))
+        @test chn_strat[@varname(p)] != chn_multi[@varname(p)]
     end
 
     @testset "offspring counts follow the weights" begin
@@ -196,9 +196,7 @@ end
     end
 
     @testset "log_normalizing_constant" begin
-        chains_smc = sample(
-            StableRNG(100), test(), SMC(), 100; chain_type=MCMCChains.Chains
-        )
+        chains_smc = sample(StableRNG(100), test(), SMC(), 100)
 
         @test all(isone, chains_smc[:x])
         # For SMC, the chain stores the collective log_normalizing_constant of the sampled trajectories
@@ -216,7 +214,7 @@ end
         mcmcchains = sample(StableRNG(101), test(), SMC(), 32; chain_type=MCMCChains.Chains)
         ess_names = MCMCChains.namesingroup(mcmcchains, :ess_per_step)
         ess = [first(mcmcchains[name]) for name in ess_names]
-        @test ess == first(draws_of(output, :ess_per_step))
+        @test ess == first(output[:ess_per_step])
         @test length(ess_names) == 2
         @test :ess_per_step ∉ MCMCChains.names(mcmcchains, :internals)
     end
@@ -227,7 +225,7 @@ end
         model = coinflip(COIN_OBS)
         serial = sample(StableRNG(23), model, SMC(), 200)
         multithreaded = sample(StableRNG(23), model, SMC(; multithreaded=true), 200)
-        @test draws_of(serial, @varname(p)) == draws_of(multithreaded, @varname(p))
+        @test serial[@varname(p)] == multithreaded[@varname(p)]
     end
 
     @testset "refuses to run threadsafe eval" begin
@@ -248,7 +246,7 @@ end
         sweep!(rng, particles, MultinomialResampler(), false)
         expected = sort([get_raw_values(p.varinfo)[@varname(a)] for p in particles])
         chn = sample(StableRNG(seed), normal(), SMC(MultinomialResampler()), n)
-        @test sort(vec(draws_of(chn, @varname(a)))) == expected
+        @test sort(vec(chn[@varname(a)])) == expected
     end
 
     @testset "reports a population that has died out" begin
@@ -329,9 +327,7 @@ end
     end
 
     @testset "log_normalizing_constant" begin
-        chains_pg = sample(
-            StableRNG(468), test(), PG(10), 100; chain_type=MCMCChains.Chains
-        )
+        chains_pg = sample(StableRNG(468), test(), PG(10), 100)
 
         @test all(isone, chains_pg[:x])
         pg_log_normalizing_constant = mean(chains_pg[:log_normalizing_constant])
@@ -357,14 +353,12 @@ end
         # SMC's estimate is unbiased, so averaging Ẑ over independent sweeps lands on p(y).
         smc_ratios = map(1:200) do i
             chn = sample(StableRNG(900 + i), coinflip(obs), SMC(), 32)
-            exp(first(draws_of(chn, :log_normalizing_constant)) - exact_logp)
+            exp(first(chn[:log_normalizing_constant]) - exact_logp)
         end
         @test mean(smc_ratios) ≈ 1 atol = 0.1
 
         # PG's overshoots. Drop iteration 1, which is an unconditional sweep.
-        chn = sample(
-            StableRNG(468), coinflip(obs), PG(8), 2_000; chain_type=MCMCChains.Chains
-        )
+        chn = sample(StableRNG(468), coinflip(obs), PG(8), 2_000)
         pg_ratios = exp.(vec(collect(chn[:log_normalizing_constant]))[2:end] .- exact_logp)
         @test mean(pg_ratios) > 1.05
     end
@@ -376,7 +370,7 @@ end
         model = coinflip(COIN_OBS)
         serial = sample(StableRNG(23), model, PG(10), 200)
         multithreaded = sample(StableRNG(23), model, PG(10; multithreaded=true), 200)
-        @test draws_of(serial, @varname(p)) == draws_of(multithreaded, @varname(p))
+        @test serial[@varname(p)] == multithreaded[@varname(p)]
     end
 
     @testset "conditional sweeps ignore the named resampling scheme" begin
@@ -407,7 +401,7 @@ end
 
     # https://github.com/TuringLang/Turing.jl/issues/1598
     @testset "reference particle" begin
-        c = sample(gdemo_default, PG(1), 1_000; chain_type=MCMCChains.Chains)
+        c = sample(gdemo_default, PG(1), 1_000)
         @test length(unique(c[:m])) == 1
         @test length(unique(c[:s])) == 1
     end
@@ -430,7 +424,7 @@ end
         # With one particle the reference is the whole population, so every draw is the retained
         # trajectory: the round-tripped state has to still carry it.
         resumed = sample(StableRNG(25), gdemo_default, PG(1), 5; initial_state=state)
-        @test length(unique(draws_of(resumed, @varname(m)))) == 1
+        @test length(unique(resumed[@varname(m)])) == 1
     end
 
     @testset "ensuring reference consistency" begin
@@ -587,9 +581,7 @@ end
         ndraws = 2_000
         chn = sample(StableRNG(106), random_dimension(zeros(4), tilt), PG(16), ndraws)
         @test size(chn, 1) == ndraws
-        ks = reduce(
-            vcat, (reshape(collect(k), 1, :) for k in collect(draws_of(chn, @varname(k))))
-        )
+        ks = reduce(vcat, (reshape(collect(k), 1, :) for k in collect(chn[@varname(k)])))
         @test size(ks) == (ndraws, 4)
         # `sqrt(tilt / ndraws)` is the standard error this mean would have from independent draws.
         # A PG chain is autocorrelated, and measured across eight seeds its batch-means standard
@@ -642,7 +634,7 @@ end
 
         alg = Gibbs(@varname(i) => MH(), @varname(z) => CSMC(8))
         chn = sample(StableRNG(468), model, alg, 6_000)
-        draws = stack(collect(z) for z in draws_of(chn, @varname(z)))   # T x ndraws
+        draws = stack(collect(z) for z in chn[@varname(z)])   # T x ndraws
         marginals = [mean(==(2), view(draws, t, :)) for t in 1:T]
         @test mean(abs, marginals .- exact) < 0.01
     end
@@ -662,11 +654,11 @@ end
         end
         c = sample(StableRNG(468), addlogprob_demo(), PG(10), 100)
         # Result should be biased towards x > 0.
-        @test mean(draws_of(c, @varname(x))) > 0.7
+        @test mean(c[@varname(x)]) > 0.7
 
         # @addlogprob! should also be respected by ordinary (non-particle) samplers.
         c2 = sample(StableRNG(468), addlogprob_demo(), MH(), 100)
-        @test mean(draws_of(c2, @varname(x))) > 0.7
+        @test mean(c2[@varname(x)]) > 0.7
     end
 
     @testset "keyword argument handling" begin
@@ -676,10 +668,10 @@ end
         end
 
         chain = sample(StableRNG(468), kwarg_demo(5.0), PG(20), 1000)
-        @test mean(draws_of(chain, @varname(x))) ≈ 2.5 atol = 0.3
+        @test mean(chain[@varname(x)]) ≈ 2.5 atol = 0.3
 
         chain2 = sample(StableRNG(468), kwarg_demo(5.0; n=10.0), PG(20), 1000)
-        @test mean(draws_of(chain2, @varname(x))) ≈ 7.5 atol = 0.3
+        @test mean(chain2[@varname(x)]) ≈ 7.5 atol = 0.3
     end
 
     @testset "submodels without kwargs" begin
@@ -696,7 +688,7 @@ end
         end
         m1 = nested(1.0)
         chn = sample(StableRNG(468), m1, PG(10), 1000)
-        @test mean(draws_of(chn, @varname(x))) ≈ 0.5 atol = 0.1
+        @test mean(chn[@varname(x)]) ≈ 0.5 atol = 0.1
     end
 
     @testset "submodels with kwargs" begin
@@ -710,14 +702,14 @@ end
         end
         m1 = outer_kwarg1()
         chn1 = sample(StableRNG(468), m1, PG(10), 1000)
-        @test mean(draws_of(chn1, @varname(a.x))) ≈ 2.5 atol = 0.3
+        @test mean(chn1[@varname(a.x)]) ≈ 2.5 atol = 0.3
 
         @model function outer_kwarg2(n)
             return a ~ to_submodel(inner_kwarg(5.0; n=n))
         end
         m2 = outer_kwarg2(10.0)
         chn2 = sample(StableRNG(468), m2, PG(10), 2000)
-        @test mean(draws_of(chn2, @varname(a.x))) ≈ 7.5 atol = 0.3
+        @test mean(chn2[@varname(a.x)]) ≈ 7.5 atol = 0.3
     end
 
     @testset "refuses to run threadsafe eval" begin
@@ -840,7 +832,7 @@ end
 # the θ-mixed state marginals from the laws of total expectation and variance over the same grid.
 
 "Draws for one variable as a plain vector."
-particle_draws(chn, vn) = vec(draws_of(chn, vn))
+particle_draws(chn, vn) = vec(chn[vn])
 
 "Batch-means standard error of the mean of a correlated chain."
 function batch_means_se(v; nbatches::Int=40)

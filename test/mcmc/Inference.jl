@@ -1,7 +1,7 @@
 module InferenceTests
 
 using ..Models: gdemo_d, gdemo_default
-using ..NumericalTests: check_gdemo, check_numerical, draws_of
+using ..NumericalTests: check_gdemo, check_numerical
 using Bijectors: Bijectors
 using Distributions: Bernoulli, Beta, InverseGamma, Normal, ContinuousUnivariateDistribution
 using Distributions: sample
@@ -96,8 +96,8 @@ using Turing
         @testset "single-chain" begin
             chn1 = sample(demo(), StaticSampler(), 10; save_state=true)
             chn2 = sample(demo(), StaticSampler(), 10; initial_state=loadstate(chn1))
-            xval = draws_of(chn1, @varname(x))[1]
-            @test all(draws_of(chn2, @varname(x)) .== xval)
+            xval = chn1[@varname(x)][1]
+            @test all(chn2[@varname(x)] .== xval)
         end
 
         @testset "multiple-chain" for nchains in [1, 3]
@@ -113,8 +113,8 @@ using Turing
                 nchains;
                 initial_state=loadstate(chn1),
             )
-            xval = draws_of(chn1, @varname(x))[1, :]
-            @test all(i -> draws_of(chn2, @varname(x))[i, :] == xval, 1:niters)
+            xval = chn1[@varname(x)][1, :]
+            @test all(i -> chn2[@varname(x)][i, :] == xval, 1:niters)
         end
     end
 
@@ -172,14 +172,14 @@ using Turing
 
         @testset "Single-threaded vanilla" begin
             chains = sample(StableRNG(seed), gdemo_d(), Prior(), N)
-            @test mean(draws_of(chains, @varname(s))) ≈ 3 atol = 0.11
-            @test mean(draws_of(chains, @varname(m))) ≈ 0 atol = 0.1
+            @test mean(chains[@varname(s)]) ≈ 3 atol = 0.11
+            @test mean(chains[@varname(m)]) ≈ 0 atol = 0.1
         end
 
         @testset "Multi-threaded" begin
             chains = sample(StableRNG(seed), gdemo_d(), Prior(), MCMCThreads(), N, 4)
-            @test mean(draws_of(chains, @varname(s))) ≈ 3 atol = 0.11
-            @test mean(draws_of(chains, @varname(m))) ≈ 0 atol = 0.1
+            @test mean(chains[@varname(s)]) ≈ 3 atol = 0.11
+            @test mean(chains[@varname(m)]) ≈ 0 atol = 0.1
         end
 
         @testset "accumulators are set correctly" begin
@@ -238,7 +238,7 @@ using Turing
                 200;
                 initial_params=DynamicPPL.InitFromParams((x=99.0,)),
             )
-            @test all(<(20), draws_of(chain, @varname(x)))
+            @test all(<(20), chain[@varname(x)])
         end
     end
 
@@ -272,8 +272,8 @@ using Turing
         check_numerical(res2, [:y], [0.5]; atol=0.1)
 
         # Check that all xs are 1.
-        @test all(isone, draws_of(res1, @varname(x)))
-        @test all(isone, draws_of(res2, @varname(x)))
+        @test all(isone, res1[@varname(x)])
+        @test all(isone, res2[@varname(x)])
     end
 
     @testset "beta binomial" begin
@@ -427,12 +427,12 @@ using Turing
         # as a statistic (which is the same for all 'iterations'). So we can just pick the
         # first one.
         res_smc = sample(StableRNG(seed), test(), smc, N)
-        @test all(isone, draws_of(res_smc, @varname(x)))
-        smc_log_normalizing_constant = first(draws_of(res_smc, :log_normalizing_constant))
+        @test all(isone, res_smc[@varname(x)])
+        smc_log_normalizing_constant = first(res_smc[:log_normalizing_constant])
         @test smc_log_normalizing_constant ≈ 2 * log(0.5)
 
         res_pg = sample(StableRNG(seed), test(), pg, 100)
-        @test all(isone, draws_of(res_pg, @varname(x)))
+        @test all(isone, res_pg[@varname(x)])
     end
 
     @testset "sample" begin

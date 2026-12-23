@@ -1,6 +1,5 @@
 module OptimisationTests
 
-using ..NumericalTests: draws_of
 using AbstractPPL: AbstractPPL
 using Bijectors: Bijectors
 using Distributions
@@ -876,8 +875,8 @@ end
             model, HMC(0.1, 10), 2; initial_params=InitFromParams(mle), num_warmup=0
         )
         # Check that those parameters were indeed used as initial params
-        @test draws_of(chain, @varname(µ))[1] == mle.params[@varname(µ)]
-        @test draws_of(chain, @varname(σ))[1] == mle.params[@varname(σ)]
+        @test chain[:µ][1] == mle.params[@varname(µ)]
+        @test chain[:σ][1] == mle.params[@varname(σ)]
     end
 
     @testset "returned on ModeResult" begin
