@@ -65,8 +65,7 @@ const DEFAULT_CHAIN_TYPE = SamplingOutput
 Return the final sampler state saved in `output`.
 
 For one chain, return its state; for several chains, return a vector with one state per
-chain. Each `Emcee` ensemble has one state shared by its walker columns. Resume with
-`sample(...; initial_state=loadstate(output))`.
+chain. Resume with `sample(...; initial_state=loadstate(output))`.
 
 A state that is itself an array, such as a sampler storing only `[x]`, is read as one state
 per element when resuming one chain with `MCMCSerial` or `MCMCThreads`. Wrap it instead:
@@ -85,7 +84,7 @@ function loadstate(output::SamplingOutput)
         ),
     )
     states = output.sampler_states
-    return length(states) == 1 ? only(states) : _emcee_states(states)
+    return length(states) == 1 ? only(states) : states
 end
 
 """
@@ -107,17 +106,7 @@ function loadstate(chain::AbstractMCMC.AbstractChains)
             ),
         )
     end
-    return _emcee_states(chain.info[:samplerstate])
-end
-
-function _emcee_states(states)
-    # Every walker column of one ensemble holds the same `EmceeState`, and `unique` separates
-    # ensembles by identity; other samplers' equal states may belong to distinct chains.
-    if states isa AbstractVector && length(states) > 1 && all(s -> s isa EmceeState, states)
-        states = unique(states)
-        return length(states) == 1 ? only(states) : states
-    end
-    return states
+    return chain.info[:samplerstate]
 end
 
 include("abstractmcmc.jl")

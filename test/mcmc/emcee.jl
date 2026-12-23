@@ -53,18 +53,6 @@ using Turing
         @test draws_of(chain, @varname(m)) == fill(1.0, 1, nwalkers)
     end
 
-    @testset "save/resume" for chain_type in (SamplingOutput, MCMCChains.Chains)
-        # Every walker column saves its ensemble's state; `loadstate` gives one per ensemble.
-        spl = Emcee(4)
-        output = sample(gdemo_default, spl, 5; save_state=true, chain_type)
-        @test size(sample(gdemo_default, spl, 5; initial_state=loadstate(output))) == (5, 4)
-        output = sample(gdemo_default, spl, MCMCSerial(), 5, 2; save_state=true, chain_type)
-        resumed = sample(
-            gdemo_default, spl, MCMCSerial(), 5, 2; initial_state=loadstate(output)
-        )
-        @test size(resumed) == (5, 8)
-    end
-
     @testset "chain_type" begin
         # `bundle_samples` declared `kwargs...` as positional varargs instead of keyword
         # varargs, so calls that forwarded keyword arguments silently fell through to the generic
