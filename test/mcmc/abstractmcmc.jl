@@ -243,6 +243,9 @@ end
 
         @test size(sample(f(), MH(), args...; chain_type=T).samples) == (3, n)
     end
+    @test sample(f(), MH(), 3; chain_type=Vector{Any}) isa
+        Vector{<:DynamicPPL.ParamsWithStats}
+    @test length.(sample(f(), MH(), MCMCSerial(), 3, 2; chain_type=Vector{Any})) == [3, 3]
 end
 
 @testset "divergence warnings" begin

@@ -151,6 +151,12 @@ function convert_output(chain_type, output::SamplingOutput)
     return AbstractMCMC.from_samples(chain_type, output.samples)
 end
 
+# As AbstractMCMC bundles `Vector{T}`: each chain's draws, converted to `T`.
+function convert_output(::Type{Vector{T}}, output::SamplingOutput) where {T}
+    chains = [map(draw -> convert(T, draw), draws) for draws in eachcol(output.samples)]
+    return length(chains) == 1 ? only(chains) : chains
+end
+
 #########################################
 # Default definitions for the interface #
 #########################################
