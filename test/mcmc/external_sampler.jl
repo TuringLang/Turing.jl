@@ -303,9 +303,6 @@ end
         @testset "$(model.f)" for model in DynamicPPL.TestUtils.DEMO_MODELS
             adtype = Turing.DEFAULT_ADTYPE
 
-            # Seed 23 from runtests.jl misses tolerance here on Julia 1.10 with AdvancedHMC 0.9.2.
-            Random.seed!(468)
-
             # Need some functionality to initialize the sampler.
             # TODO: Remove this once the constructors in the respective packages become "lazy".
             sampler = initialize_nuts(model)
@@ -328,7 +325,7 @@ end
                 test_sampler_analytical(
                     [model],
                     sampler_ext,
-                    2_000;
+                    8_000;
                     rtol=0.2,
                     sampler_name="AdvancedHMC",
                     sample_kwargs...,
