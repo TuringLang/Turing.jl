@@ -53,6 +53,16 @@ using Turing
         @test chain[:m] == fill(1.0, 1, nwalkers)
     end
 
+    @testset "resume" begin
+        spl = Emcee(4)
+        output = sample(Xoshiro(7), gdemo_default, spl, 5; save_state=true)
+        resumed = sample(Xoshiro(8), gdemo_default, spl, 5; initial_state=loadstate(output))
+        expected = sample(
+            Xoshiro(8), gdemo_default, spl, 5; initial_state=first(loadstate(output))
+        )
+        @test resumed.samples == expected.samples
+    end
+
     @testset "chain_type" begin
         # `bundle_samples` declared `kwargs...` as positional varargs instead of keyword
         # varargs, so calls that forwarded keyword arguments silently fell through to the generic
