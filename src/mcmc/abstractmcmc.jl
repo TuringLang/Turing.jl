@@ -144,7 +144,7 @@ function mcmcsample_and_bundle(rng, model, spl, N; chain_type, kwargs...)
         ),
     )
     warn_divergences(output, spl; verbose=kwargs[:verbose])
-    return convert(chain_type, output)
+    return AbstractMCMC.from_samples(chain_type, output)
 end
 
 check_chain_type(::Type{Vector{T}}) where {T} = nothing
@@ -244,7 +244,7 @@ function AbstractMCMC.sample(
         verbose,
         kwargs...,
     )
-    chain = convert(chain_type, output)
+    chain = AbstractMCMC.from_samples(chain_type, output)
     post_sample_hook(chain, spl; verbose)
     return chain
 end
