@@ -2,10 +2,10 @@
 
 ## Breaking changes
 
-  - `sample` returns an `AbstractMCMC.SamplingOutput` instead of a `VNChain`, with draws in `output.samples` (iterations × chains). Turing no longer exports `VNChain` ([#2948](https://github.com/TuringLang/Turing.jl/pull/2948)).
+  - `sample` returns an `AbstractMCMC.SamplingOutput` instead of a `VNChain`, with draws in `output.samples` (iterations × chains). Turing exports `SamplingOutput` instead of `VNChain` ([#2948](https://github.com/TuringLang/Turing.jl/pull/2948)).
   - For diagnostics, pass `chain_type=MCMCChains.Chains2` (MCMCChains 8.2 or later). For a `VNChain`, load FlexiChains and pass `chain_type=VNChain` on 0.6 or `chain_type=FlexiChain{AbstractPPL.VarName}` on 0.7. Converted `VNChain`s no longer keep iteration indices, timings or sampler states.
   - To resume, sample with `save_state=true` and pass `initial_state=loadstate(output)`. `loadstate` returns the state for one chain and a vector for several, replacing `only(loadstate(chain))`.
-  - Custom chain types define `convert(::Type{C}, output::SamplingOutput)`, or subtype `AbstractMCMC.AbstractChains` and define `AbstractMCMC.from_samples(C, samples)`, instead of `bundle_samples`. Bundling keywords such as `sort_chain` no longer apply.
+  - Custom chain types define `AbstractMCMC.from_samples(C, output::SamplingOutput)`, or `from_samples(C, samples)` for the draws alone, instead of `bundle_samples`. Bundling keywords such as `sort_chain` no longer apply.
   - `chain_type=Any` and array types other than a concrete `Vector{T}` or `Matrix{T}` now throw an `ArgumentError` before sampling; pass `chain_type=Matrix{Any}` for the draws as iterations × chains. `Vector{Any}` now flattens several chains into one vector, chain after chain, rather than returning one vector per chain.
 
 ## Other changes

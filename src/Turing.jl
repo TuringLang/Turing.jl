@@ -89,6 +89,7 @@ export
     setthreadsafe,
     # Sampling - AbstractMCMC
     sample,
+    SamplingOutput,
     MCMCThreads,
     MCMCDistributed,
     MCMCSerial,
