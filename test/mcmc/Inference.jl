@@ -641,10 +641,14 @@ using Turing
         )
 
         @model function demo_incorrect_missing(y)
-            return y[1:1] ~ MvNormal(zeros(1), I)
+            return y[1:2] ~ MvNormal(zeros(2), I)
         end
         @test_throws ArgumentError sample(
-            StableRNG(seed), demo_incorrect_missing([missing]), NUTS(), 10; check_model=true
+            StableRNG(seed),
+            demo_incorrect_missing([1.0, missing]),
+            NUTS(),
+            10;
+            check_model=true,
         )
     end
 

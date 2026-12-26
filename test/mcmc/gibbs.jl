@@ -246,22 +246,29 @@ end
     ) isa Any
 end
 
-@testset "latent model argument matches a local variable" begin
-    @model function impute(x)
+@testset "`missing` arguments sample like local variables" begin
+    @model function as_arguments(x, y; z=missing)
         m ~ Normal()
         x ~ Normal(m, 1)
-        return 2.0 ~ Normal(x, 1)
+        y[1] ~ Normal(m, 1)
+        y[2] ~ Normal(m, 1)
+        return z ~ Normal(m, 1)
     end
-    @model function impute_inner()
+    @model function as_locals(y1)
         m ~ Normal()
         x ~ Normal(m, 1)
-        return 2.0 ~ Normal(x, 1)
+        y1 ~ Normal(m, 1)
+        y = zeros(2)
+        y[2] ~ Normal(m, 1)
+        return z ~ Normal(m, 1)
     end
-    sampler = Gibbs(@varname(m) => MH(), @varname(x) => MH())
-    argument = sample(StableRNG(468), impute(missing), sampler, 10)
-    local_variable = sample(StableRNG(468), impute_inner(), sampler, 10)
-    @test argument[@varname(m)] == local_variable[@varname(m)]
-    @test argument[@varname(x)] == local_variable[@varname(x)]
+    vns = [@varname(x), @varname(y[2]), @varname(z)]
+    sampler = Gibbs(@varname(m) => HMC(0.1, 3), vns => MH())
+    arguments = sample(StableRNG(468), as_arguments(missing, [1.5, missing]), sampler, 10)
+    locals = sample(StableRNG(468), as_locals(1.5), sampler, 10)
+    @testset "$vn" for vn in [@varname(m); vns]
+        @test arguments[vn] == locals[vn]
+    end
 end
 
 @testset "Missing Gibbs samplers throw error" begin
