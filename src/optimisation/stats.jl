@@ -177,7 +177,7 @@ function StatsBase.informationmatrix(
     if !m.linked
         _, accs = DynamicPPL.init!!(
             model,
-            DynamicPPL.OnlyAccsVarInfo(DynamicPPL.PriorDistributionAccumulator()),
+            DynamicPPL.VarInfo(DynamicPPL.PriorDistributionAccumulator()),
             InitFromParams(m.params),
             DynamicPPL.UnlinkAll(),
         )
