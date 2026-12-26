@@ -5,9 +5,11 @@
   - `sample` returns an `AbstractMCMC.SamplingOutput` instead of a `VNChain`, with draws in `output.samples` (iterations × chains). Turing exports `SamplingOutput` instead of `VNChain` ([#2948](https://github.com/TuringLang/Turing.jl/pull/2948)).
   - For diagnostics, pass `chain_type=MCMCChains.Chains2` (MCMCChains 8.2 or later). For a `VNChain`, load FlexiChains and pass `chain_type=VNChain` on 0.6 or `chain_type=FlexiChain{AbstractPPL.VarName}` on 0.7. Converted `VNChain`s no longer keep iteration indices, timings or sampler states.
   - To resume, sample with `save_state=true` and pass `initial_state=loadstate(output)`. `loadstate` returns the state for one chain and a vector for several, replacing `only(loadstate(chain))`.
+  - DynamicPPL 0.43 is now the minimum. Its [release notes](https://github.com/TuringLang/DynamicPPL.jl/blob/main/HISTORY.md) list what changes for `condition`, `fix` and `missing` arguments ([#2915](https://github.com/TuringLang/Turing.jl/pull/2915)).
 
 ## Other changes
 
+  - `Gibbs` samples latent variables passed as `missing` in model arguments, whole or by element. It refused such models ([#2915](https://github.com/TuringLang/Turing.jl/pull/2915)).
   - Convergence sampling, `sample(model, sampler, isdone)`, now goes through Turing's `sample` as an integer count does: it returns the default chain type, supplies default `initial_params` and checks the model. A `NUTS` or `HMCDA` run that doesn't resume from `initial_state` needs `n_adapts` or `nadapts`, and discards the adaptation draws unless `discard_adapt=false`; before, it ignored the constructor's `n_adapts` and kept every draw. With `chain_type=AbstractMCMC.SamplingOutput`, `Emcee` returns one column per walker rather than one column of walker vectors ([#2938](https://github.com/TuringLang/Turing.jl/pull/2938)).
   - The divergence warning of `HMC`, `NUTS` and `HMCDA` now appears once per chain for every `chain_type`, and ensemble sampling no longer adds a warning for the combined chain ([#2939](https://github.com/TuringLang/Turing.jl/pull/2939)).
 
@@ -18,8 +20,6 @@
   - `MH(cov_matrix)` rejects discrete variables, and `Gibbs` checks each component's support for discrete variables ([#2921](https://github.com/TuringLang/Turing.jl/pull/2921)).
   - `externalsampler(DynamicHMC.NUTS(...))` passes its configuration (`max_depth`, `min_Δ`, `turn_statistic_configuration`) to warmup and the first draw, which previously used `DynamicHMC.NUTS()` defaults ([#2922](https://github.com/TuringLang/Turing.jl/pull/2922)).
   - `loglikelihood` of a MAP result now returns the log likelihood at the fitted parameters. It previously returned the log joint ([#2926](https://github.com/TuringLang/Turing.jl/pull/2926)).
-  - DynamicPPL 0.43 is now the minimum ([#2915](https://github.com/TuringLang/Turing.jl/pull/2915)).
-  - Gibbs again supports latent variables passed as `missing` in model arguments ([#2915](https://github.com/TuringLang/Turing.jl/pull/2915)).
 
 # 0.49.0
 
