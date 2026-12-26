@@ -105,9 +105,8 @@ keeps_linked_layout(::GibbsConditional) = false
 Build the values visible to the conditional, including covariates, observations and fixed values.
 """
 function build_values_vnt(model::DynamicPPL.Model)
-    arguments = model_argument_values(model)
-    lhs = DynamicPPL._lhs_arguments(model)
-    names = Tuple(name for name in keys(arguments) if DynamicPPL.unsplat_symbol(name) ∉ lhs)
+    arguments = merge(model.args, model.defaults)
+    names = Tuple(setdiff(keys(arguments), DynamicPPL.args_on_lhs(model)))
     covariates = DynamicPPL.VarNamedTuple(NamedTuple{names}(arguments))
     return merge(covariates, DynamicPPL.conditioned(model), DynamicPPL.fixed(model))
 end
