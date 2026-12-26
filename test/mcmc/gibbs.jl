@@ -136,7 +136,7 @@ Inference.init_strategy(spl::KeepsValues) = Inference.init_strategy(spl.inner)
 
             # Check that init!! is type stable.
             conditioned_model = DynamicPPL.condition(model, conditioned)
-            accs = DynamicPPL.OnlyAccsVarInfo()
+            accs = DynamicPPL.VarInfo()
             _, accs = @inferred DynamicPPL.init!!(
                 conditioned_model, accs, DynamicPPL.InitFromPrior(), DynamicPPL.UnlinkAll()
             )
@@ -246,87 +246,29 @@ end
     ) isa Any
 end
 
-@testset "latent declared as a missing model argument" begin
-    # Gibbs conditions every non-target variable, and conditioning cannot override an argument
-    # bound to `missing`: the `missing` reaches the likelihood. Refused with the argument named,
-    # rather than left to throw `MethodError` from inside `loglikelihood`.
-    @model function impute(x)
-        m ~ Normal(0, 1)
-        x ~ Normal(m, 1)
-        return 2.0 ~ Normal(x, 1)
-    end
-    @test_throws "is or holds `missing`" sample(
-        StableRNG(468),
-        impute(missing),
-        Gibbs(@varname(m) => MH(), @varname(x) => MH()),
-        10;
-        progress=false,
-    )
-    # An element of an array argument goes the same way as a whole one, and a keyword argument
-    # lands in `model.defaults` rather than `model.args`. Both reached the likelihood.
-    @model function partly(x)
-        mu ~ Normal()
-        for i in eachindex(x)
-            x[i] ~ Normal(mu, 1)
-        end
-    end
-    @test_throws "is or holds `missing`" sample(
-        StableRNG(468),
-        partly([1.5, missing]),
-        Gibbs(@varname(mu) => MH(), @varname(x[2]) => MH()),
-        10;
-        check_model=false,
-        progress=false,
-    )
-    # A nested container hides a `missing` from a check that reads `eltype` alone, since the
-    # outer element type is the inner array, never `>: Missing`.
-    @model function nested(x)
-        mu ~ Normal()
-        for v in x, e in v
-            e ~ Normal(mu, 1)
-        end
-    end
-    @test_throws "is or holds `missing`" sample(
-        StableRNG(468),
-        nested([[1.5, missing]]),
-        Gibbs(@varname(mu) => MH()),
-        10;
-        check_model=false,
-        progress=false,
-    )
-    @model function bykeyword(a; b=missing)
+@testset "`missing` arguments sample like local variables" begin
+    @model function as_arguments(x, y; z=missing)
         m ~ Normal()
-        a ~ Normal(m, 1)
-        return b ~ Normal(m, 1)
-    end
-    @test_throws "is or holds `missing`" sample(
-        StableRNG(468),
-        bykeyword(1.0),
-        Gibbs(@varname(m) => MH(), @varname(b) => MH()),
-        10;
-        check_model=false,
-        progress=false,
-    )
-    # Gibbs's restriction, not the model's: another sampler takes it, and so does Gibbs once
-    # the variable is declared in the model rather than taken as an argument.
-    @test mean(
-        sample(StableRNG(468), impute(missing), MH(), 2000; progress=false)[@varname(m)]
-    ) ≈ 2 / 3 atol = 0.15
-    @model function impute_inner()
-        m ~ Normal(0, 1)
         x ~ Normal(m, 1)
-        return 2.0 ~ Normal(x, 1)
+        y[1] ~ Normal(m, 1)
+        y[2] ~ Normal(m, 1)
+        return z ~ Normal(m, 1)
     end
-    chn = sample(
-        StableRNG(468),
-        impute_inner(),
-        Gibbs(@varname(m) => MH(), @varname(x) => MH()),
-        2000;
-        progress=false,
-    )
-    # Conjugate posterior: E[m] = 2/3, E[x] = 4/3.
-    @test mean(chn[@varname(m)]) ≈ 2 / 3 atol = 0.15
-    @test mean(chn[@varname(x)]) ≈ 4 / 3 atol = 0.15
+    @model function as_locals(y1)
+        m ~ Normal()
+        x ~ Normal(m, 1)
+        y1 ~ Normal(m, 1)
+        y = zeros(2)
+        y[2] ~ Normal(m, 1)
+        return z ~ Normal(m, 1)
+    end
+    vns = [@varname(x), @varname(y[2]), @varname(z)]
+    sampler = Gibbs(@varname(m) => HMC(0.1, 3), vns => MH())
+    arguments = sample(StableRNG(468), as_arguments(missing, [1.5, missing]), sampler, 10)
+    locals = sample(StableRNG(468), as_locals(1.5), sampler, 10)
+    @testset "$vn" for vn in [@varname(m); vns]
+        @test arguments[vn] == locals[vn]
+    end
 end
 
 @testset "Missing Gibbs samplers throw error" begin
@@ -385,10 +327,7 @@ end
         args...;
         kwargs...,
     )
-        push!(
-            conditioned_and_algs,
-            (keys(DynamicPPL.conditioned(model.context)), sampler.inner),
-        )
+        push!(conditioned_and_algs, (keys(DynamicPPL.conditioned(model)), sampler.inner))
         return AbstractMCMC.step(rng, model, sampler.inner, args...; kwargs...)
     end
 
@@ -505,7 +444,7 @@ end
     # one draw is made and then reused rather than re-evaluating the model every step.
     function _counter_values(rng, model, state)
         state === nothing || return state.values
-        accs = DynamicPPL.OnlyAccsVarInfo(DynamicPPL.RawValueAccumulator(false))
+        accs = DynamicPPL.VarInfo(DynamicPPL.RawValueAccumulator(false))
         _, accs = DynamicPPL.init!!(
             rng, model, accs, DynamicPPL.InitFromPrior(), DynamicPPL.UnlinkAll()
         )
