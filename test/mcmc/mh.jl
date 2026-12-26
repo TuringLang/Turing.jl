@@ -44,7 +44,7 @@ using ..NumericalTests: check_MoGtest_default, check_gdemo
                 x ~ Normal()
                 return 1.0 ~ Normal(only_float64(x), 1)
             end
-            @test sample(nondifferentiable(), MH([0.1;;]), 10; progress=false) isa VNChain
+            sample(nondifferentiable(), MH([0.1;;]), 10; progress=false)
         end
 
         @testset "linking and Jacobian" begin

@@ -70,8 +70,7 @@ using .TuringDistributionsExt:
         data = vcat(randn(rng, 10), randn(rng, 10) .- 5, randn(rng, 10) .+ 10)
         data = (data .- mean(data)) ./ std(data)
 
-        chain = sample(StableRNG(2), infinite_gmm(data), SMC(), 500)
-        @test chain isa VNChain
+        sample(StableRNG(2), infinite_gmm(data), SMC(), 500)
     end
 end
 

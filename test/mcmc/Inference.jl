@@ -9,7 +9,6 @@ using AbstractMCMC: AbstractMCMC
 import AdvancedMH
 import DynamicPPL
 using DynamicPPL: filldist
-using FlexiChains: FlexiChains, VNChain
 import ForwardDiff
 using LinearAlgebra: I
 import Random
@@ -47,7 +46,7 @@ using Turing
                 rng2 = Xoshiro(5)
                 chain2 = sample(rng2, model, sampler, MCMCThreads(), 10, 4)
 
-                @test FlexiChains.has_same_data(chain1, chain2)
+                @test chain1.samples == chain2.samples
             end
 
             # Should also be stable with an explicit RNG
@@ -60,7 +59,7 @@ using Turing
                 Random.seed!(rng, local_seed)
                 chain2 = sample(rng, model, sampler, MCMCThreads(), 10, 4)
 
-                @test FlexiChains.has_same_data(chain1, chain2)
+                @test chain1.samples == chain2.samples
             end
         end
 
@@ -95,10 +94,7 @@ using Turing
 
         @testset "single-chain" begin
             chn1 = sample(demo(), StaticSampler(), 10; save_state=true)
-            @test FlexiChains.last_sampler_state(chn1) isa
-                AbstractVector{<:DynamicPPL.ParamsWithStats}
-            @test length(FlexiChains.last_sampler_state(chn1)) == 1
-            chn2 = sample(demo(), StaticSampler(), 10; initial_state=only(loadstate(chn1)))
+            chn2 = sample(demo(), StaticSampler(), 10; initial_state=loadstate(chn1))
             xval = chn1[@varname(x)][1]
             @test all(chn2[@varname(x)] .== xval)
         end
@@ -107,9 +103,6 @@ using Turing
             chn1 = sample(
                 demo(), StaticSampler(), MCMCThreads(), 10, nchains; save_state=true
             )
-            @test FlexiChains.last_sampler_state(chn1) isa
-                AbstractVector{<:DynamicPPL.ParamsWithStats}
-            @test length(FlexiChains.last_sampler_state(chn1)) == nchains
             niters = 10
             chn2 = sample(
                 demo(),
@@ -119,8 +112,8 @@ using Turing
                 nchains;
                 initial_state=loadstate(chn1),
             )
-            xval = chn1[@varname(x), iter=1]
-            @test all(i -> chn2[@varname(x), iter=i] == xval, 1:niters)
+            xval = chn1[@varname(x)][1, :]
+            @test all(i -> chn2[@varname(x)][i, :] == xval, 1:niters)
         end
     end
 
@@ -133,12 +126,12 @@ using Turing
         check_gdemo(chn1)
 
         chn1_contd = sample(
-            StableRNG(seed), gdemo_default, alg1, 2_000; initial_state=only(loadstate(chn1))
+            StableRNG(seed), gdemo_default, alg1, 2_000; initial_state=loadstate(chn1)
         )
         check_gdemo(chn1_contd)
 
         chn1_contd2 = sample(
-            StableRNG(seed), gdemo_default, alg1, 2_000; initial_state=only(loadstate(chn1))
+            StableRNG(seed), gdemo_default, alg1, 2_000; initial_state=loadstate(chn1)
         )
         check_gdemo(chn1_contd2)
 
@@ -153,7 +146,7 @@ using Turing
         check_gdemo(chn2)
 
         chn2_contd = sample(
-            StableRNG(seed), gdemo_default, alg2, 2_000; initial_state=only(loadstate(chn2))
+            StableRNG(seed), gdemo_default, alg2, 2_000; initial_state=loadstate(chn2)
         )
         check_gdemo(chn2_contd)
 
@@ -168,7 +161,7 @@ using Turing
         check_gdemo(chn3)
 
         chn3_contd = sample(
-            StableRNG(seed), gdemo_default, alg3, 5_000; initial_state=only(loadstate(chn3))
+            StableRNG(seed), gdemo_default, alg3, 5_000; initial_state=loadstate(chn3)
         )
         check_gdemo(chn3_contd)
     end
@@ -178,14 +171,12 @@ using Turing
 
         @testset "Single-threaded vanilla" begin
             chains = sample(StableRNG(seed), gdemo_d(), Prior(), N)
-            @test chains isa VNChain
             @test mean(chains[@varname(s)]) ≈ 3 atol = 0.11
             @test mean(chains[@varname(m)]) ≈ 0 atol = 0.1
         end
 
         @testset "Multi-threaded" begin
             chains = sample(StableRNG(seed), gdemo_d(), Prior(), MCMCThreads(), N, 4)
-            @test chains isa VNChain
             @test mean(chains[@varname(s)]) ≈ 3 atol = 0.11
             @test mean(chains[@varname(m)]) ≈ 0 atol = 0.1
         end
@@ -201,7 +192,6 @@ using Turing
                 return nothing
             end
             chain = sample(coloneq(), Prior(), N)
-            @test chain isa VNChain
             @test all(x -> x == 1.0, chain[@varname(z)])
             # And for the same reason we should also make sure that the logp
             # components are correctly calculated.
@@ -256,12 +246,12 @@ using Turing
     @testset "chain iteration numbers" begin
         for alg in (Prior(), Emcee(10, 2.0))
             chain = sample(StableRNG(seed), gdemo_default, alg, 10)
-            @test FlexiChains.iter_indices(chain) == 1:10
+            @test chain.iterations == 1:10
 
             chain = sample(
                 StableRNG(seed), gdemo_default, alg, 10; discard_initial=5, thinning=2
             )
-            @test FlexiChains.iter_indices(chain) == range(6; step=2, length=10)
+            @test chain.iterations == range(6; step=2, length=10)
         end
     end
 
@@ -664,7 +654,7 @@ using Turing
         end
         # Can't test with HMC/NUTS because some AD backends error on models with no
         # parameters.
-        @test sample(e(), Prior(), 100) isa VNChain
+        sample(e(), Prior(), 100)
     end
 
     @testset "fix_transforms" begin

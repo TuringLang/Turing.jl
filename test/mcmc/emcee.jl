@@ -2,11 +2,11 @@ module EmceeTests
 
 using ..Models: gdemo_default
 using ..NumericalTests: check_gdemo
+using AbstractMCMC: SamplingOutput
 using Distributions: sample
 using DynamicPPL: DynamicPPL
 using Random: Random, Xoshiro
 using StableRNGs: StableRNG
-using FlexiChains: FlexiChains
 using LinearAlgebra: I
 using MCMCChains: MCMCChains
 using Test: @test, @test_throws, @testset
@@ -38,7 +38,7 @@ using Turing
         chain1 = sample(rng1, gdemo_default, spl, 1)
         rng2 = Xoshiro(1234)
         chain2 = sample(rng2, gdemo_default, spl, 1)
-        @test FlexiChains.has_same_data(chain1, chain2)
+        @test chain1.samples == chain2.samples
 
         initial_nt = DynamicPPL.InitFromParams((s=2.0, m=1.0))
         # Initial parameters have to be specified for every walker
@@ -53,6 +53,16 @@ using Turing
         @test chain[:m] == fill(1.0, 1, nwalkers)
     end
 
+    @testset "resume" begin
+        spl = Emcee(4)
+        output = sample(Xoshiro(7), gdemo_default, spl, 5; save_state=true)
+        resumed = sample(Xoshiro(8), gdemo_default, spl, 5; initial_state=loadstate(output))
+        expected = sample(
+            Xoshiro(8), gdemo_default, spl, 5; initial_state=first(loadstate(output))
+        )
+        @test resumed.samples == expected.samples
+    end
+
     @testset "chain_type" begin
         # `bundle_samples` declared `kwargs...` as positional varargs instead of keyword
         # varargs, so calls that forwarded keyword arguments silently fell through to the generic
@@ -61,6 +71,14 @@ using Turing
             StableRNG(7), gdemo_default, Emcee(4), 5; chain_type=MCMCChains.Chains
         )
         @test chain isa MCMCChains.Chains
+        for chain_type in (SamplingOutput, SamplingOutput{DynamicPPL.ParamsWithStats})
+            output = sample(StableRNG(7), gdemo_default, Emcee(4), 5; chain_type)
+            @test output isa chain_type
+            @test size(output) == (5, 4)
+        end
+        # A convergence criterion in place of `N` must also give one chain per walker.
+        isdone(rng, model, spl, samples, state, i; kwargs...) = i > 5
+        @test size(sample(StableRNG(7), gdemo_default, Emcee(4), isdone)) == (5, 4)
     end
 
     @testset "model whose dimension depends on its own draws" begin

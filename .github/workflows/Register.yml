@@ -1,0 +1,24 @@
+name: Register
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Commit to register (default: tip of the selected branch)"
+        required: false
+      notes:
+        description: "Release notes, required for a breaking release"
+        required: false
+permissions:
+  contents: write
+jobs:
+  register:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          body='@JuliaRegistrator register'
+          if [ -n "$NOTES" ]; then body+=$'\n\nRelease notes:\n\n'"$NOTES"; fi
+          gh api "repos/$GITHUB_REPOSITORY/commits/${SHA:-$GITHUB_SHA}/comments" -f body="$body"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ inputs.sha }}
+          NOTES: ${{ inputs.notes }}

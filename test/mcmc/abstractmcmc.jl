@@ -26,6 +26,22 @@ using Logging
     @test sample(model, spl, MCMCDistributed(), 10, 2; check_model=false) isa Any
 end
 
+@testset "Unsupported chain type" begin
+    @model f() = error("sampling started")
+    for T in (Any, Vector)
+        kwargs = (; chain_type=T, check_model=false)
+        @test_throws ArgumentError sample(f(), MH(), 1; kwargs...)
+        @test_throws ArgumentError sample(f(), SMC(), 1; kwargs...)
+        @test_throws ArgumentError sample(f(), MH(), MCMCSerial(), 1, 2; kwargs...)
+    end
+end
+
+@testset "Array chain types" begin
+    @model f() = x ~ Normal()
+    @test length(sample(f(), MH(), MCMCSerial(), 3, 2; chain_type=Vector{Any})) == 6
+    @test size(sample(f(), MH(), MCMCSerial(), 3, 2; chain_type=Matrix{Any})) == (3, 2)
+end
+
 @testset "find_initial_params_ldf" begin
     @testset "basic interface" begin
         @model function normal_model()
@@ -114,10 +130,8 @@ end
         model = coinflip()
         lptrue = logpdf(Binomial(25, 0.2), 10)
         let inits = InitFromParams((; p=0.2))
-            oavis = sample(
-                model, spl, 1; initial_params=inits, progress=false, chain_type=Any
-            )
-            oavi = only(oavis)
+            oavis = sample(model, spl, 1; initial_params=inits, progress=false)
+            oavi = only(oavis.samples)
             @test DynamicPPL.get_raw_values(oavi)[@varname(p)] == 0.2
             @test DynamicPPL.getlogjoint(oavi) == lptrue
 
@@ -130,10 +144,8 @@ end
                 10;
                 initial_params=fill(inits, 10),
                 progress=false,
-                chain_type=Any,
             )
-            for oavis in oaviss
-                oavi = only(oavis)
+            for oavi in oaviss.samples
                 @test DynamicPPL.get_raw_values(oavi)[@varname(p)] == 0.2
                 @test DynamicPPL.getlogjoint(oavi) == lptrue
             end
@@ -141,10 +153,10 @@ end
 
         # check that Vector no longer works
         @test_throws ArgumentError sample(
-            model, spl, 1; initial_params=[4, -1], progress=false, chain_type=Any
+            model, spl, 1; initial_params=[4, -1], progress=false
         )
         @test_throws ArgumentError sample(
-            model, spl, 1; initial_params=[missing, -1], progress=false, chain_type=Any
+            model, spl, 1; initial_params=[missing, -1], progress=false
         )
 
         # model with two variables: initialization s = 4, m = -1
@@ -160,10 +172,8 @@ end
             InitFromParams(Dict(@varname(s) => 4, @varname(m) => -1)),
             Dict(@varname(s) => 4, @varname(m) => -1),
         )
-            oavis = sample(
-                model, spl, 1; initial_params=inits, progress=false, chain_type=Any
-            )
-            oavi = only(oavis)
+            oavis = sample(model, spl, 1; initial_params=inits, progress=false)
+            oavi = only(oavis.samples)
             vnt = DynamicPPL.get_raw_values(oavi)
             @test vnt[@varname(s)] == 4
             @test vnt[@varname(m)] == -1
@@ -178,10 +188,8 @@ end
                 10;
                 initial_params=fill(inits, 10),
                 progress=false,
-                chain_type=Any,
             )
-            for oavis in oaviss
-                oavi = only(oavis)
+            for oavi in oaviss.samples
                 vnt = DynamicPPL.get_raw_values(oavi)
                 @test vnt[@varname(s)] == 4
                 @test vnt[@varname(m)] == -1
@@ -200,10 +208,8 @@ end
             (; m=-1),
             Dict(@varname(m) => -1),
         )
-            oavis = sample(
-                model, spl, 1; initial_params=inits, progress=false, chain_type=Any
-            )
-            vnt = DynamicPPL.get_raw_values(only(oavis))
+            oavis = sample(model, spl, 1; initial_params=inits, progress=false)
+            vnt = DynamicPPL.get_raw_values(only(oavis.samples))
             @test !ismissing(vnt[@varname(s)])
             @test vnt[@varname(m)] == -1
 
@@ -216,10 +222,9 @@ end
                 10;
                 initial_params=fill(inits, 10),
                 progress=false,
-                chain_type=Any,
             )
-            for oavis in oaviss
-                vnt = DynamicPPL.get_raw_values(only(oavis))
+            for oavi in oaviss.samples
+                vnt = DynamicPPL.get_raw_values(oavi)
                 @test !ismissing(vnt[@varname(s)])
                 @test vnt[@varname(m)] == -1
             end
@@ -227,7 +232,7 @@ end
     end
 end
 
-@testset "post_sample_hook" begin
+@testset "divergence warnings" begin
     @model function f()
         x ~ Normal()
         if x < 0
@@ -243,7 +248,25 @@ end
         @test_logs min_level = Logging.Warn match_mode = :any (:warn, warn_message) sample(
             f(), spl, MCMCThreads(), 1000, 2
         )
+        @test_logs min_level = Logging.Warn match_mode = :any (:warn, warn_message) sample(
+            f(), spl, 1000
+        )
     end
+
+    @model divergent() = x ~ Normal(0, 1e-6)
+    @test_logs (:warn, warn_message) (:warn, warn_message) sample(
+        divergent(), HMC(10.0, 50), MCMCSerial(), 20, 2
+    )
+    @test_logs min_level = Logging.Warn sample(
+        divergent(), HMC(10.0, 50), 20; verbose=false
+    )
+end
+
+@testset "bundler gets the final state" begin
+    @model f() = x ~ Normal()
+    chn = sample(f(), HMC(0.1, 2), 5; thinning=2, save_state=true)
+    # The initial step is `i == 0`; the 4 kept draws after it take 2 steps each.
+    @test loadstate(chn).i == 8
 end
 
 end # module

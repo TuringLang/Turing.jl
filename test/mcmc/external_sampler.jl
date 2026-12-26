@@ -8,10 +8,10 @@ using AdvancedMH: AdvancedMH
 using Distributions: sample
 using Distributions.FillArrays: Zeros
 using DynamicPPL: DynamicPPL
-using FlexiChains: FlexiChains
 using ForwardDiff: ForwardDiff
 using LinearAlgebra: LinearAlgebra
 using LogDensityProblems: LogDensityProblems
+using MCMCChains: MCMCChains
 using Random: Random
 using ReverseDiff: ReverseDiff
 using StableRNGs: StableRNG
@@ -28,7 +28,7 @@ using Turing.Inference: AdvancedHMC
         params::V
     end
     AbstractMCMC.getparams(s::MyState) = s.params
-    AbstractMCMC.getstats(s::MyState) = (param_length=length(s.params),)
+    AbstractMCMC.getstats(s::MyState) = (param_length=length(s.params), v=[1.0, 2.0])
     AbstractMCMC.setparams!!(::MyState, params) = MyState(params)
 
     # externalsamplers must accept LogDensityModel inside their step function.
@@ -140,7 +140,6 @@ using Turing.Inference: AdvancedHMC
     chn = sample(
         model, externalsampler(MySampler()), 10; initial_params=InitFromParams((a=a, b=b))
     )
-    @test chn isa VNChain
     @test all(chn[@varname(a)] .== a)
     @test all(chn[@varname(b)] .== b)
     expected_logpdf = logpdf(Beta(2, 2), a) + logpdf(Normal(a), b)
@@ -148,6 +147,23 @@ using Turing.Inference: AdvancedHMC
     @test all(chn[:logprior] .== expected_logpdf)
     @test all(chn[:loglikelihood] .== 0.0)
     @test all(chn[:param_length] .== 2)
+
+    @testset "array statistics preserve parameter columns" begin
+        @model function array_parameter()
+            v ~ MvNormal(zeros(2), LinearAlgebra.I)
+            return sum(v)
+        end
+        chain = sample(
+            array_parameter(),
+            externalsampler(MySampler()),
+            3;
+            initial_params=(v=[3.0, 4.0],),
+            chain_type=MCMCChains.Chains,
+        )
+        @test MCMCChains.names(chain, :parameters) == [Symbol("v[1]"), Symbol("v[2]")]
+        @test all(ismissing, chain[:v])
+        @test all(==(7.0), returned(array_parameter(), chain))
+    end
 
     @testset "Gibbs requires model-aware state updates" begin
         spl = Gibbs(@varname(a) => externalsampler(MySampler()), @varname(b) => MH())
@@ -307,7 +323,7 @@ end
                 test_sampler_analytical(
                     [model],
                     sampler_ext,
-                    2_000;
+                    8_000;
                     rtol=0.2,
                     sampler_name="AdvancedHMC",
                     sample_kwargs...,
@@ -335,12 +351,12 @@ end
                 return 1.0 ~ Normal(only_float64(x), 1)
             end
             sampler = AdvancedMH.RWMH(MvNormal([0.1;;]))
-            @test sample(
+            sample(
                 nondifferentiable(),
                 externalsampler(sampler; adtype=ADTypes.NoAutoDiff(), unconstrained=false),
                 10;
                 progress=false,
-            ) isa VNChain
+            )
         end
 
         @testset "RWMH" begin
@@ -379,7 +395,7 @@ end
                     num_warmup=2_000,
                     progress=false,
                 )
-                @test mean(chn[FlexiChains.Extra(:accepted)]) > 0.01
+                @test mean(chn[:accepted]) > 0.01
             end
 
             @testset "logp is set correctly" begin

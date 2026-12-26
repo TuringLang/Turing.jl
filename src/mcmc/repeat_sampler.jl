@@ -110,6 +110,10 @@ function post_sample_hook(chain, spl::RepeatSampler; kwargs...)
     return post_sample_hook(chain, spl.sampler; kwargs...)
 end
 
+function warn_divergences(output, spl::RepeatSampler; verbose)
+    return warn_divergences(output, spl.sampler; verbose)
+end
+
 function allow_discrete_variables(spl::RepeatSampler)
     return allow_discrete_variables(spl.sampler)
 end
@@ -117,11 +121,3 @@ end
 function Turing.Inference.init_strategy(spl::RepeatSampler)
     return Turing.Inference.init_strategy(spl.sampler)
 end
-
-# No `AbstractMCMC.sample` methods here. `RepeatSampler` forwards `init_strategy` and
-# `allow_discrete_variables`, so the generic methods in `abstractmcmc.jl` already do everything
-# a specialisation could: they convert `initial_params`, check the model, thread `chain_type`
-# and `verbose`, and call `post_sample_hook`. Copies of them drifted -- the ensemble one lost
-# the hook, so a threaded run suppressed the wrapped sampler's divergence warning -- and the
-# generic ensemble method additionally validates that `initial_params` has one element per
-# chain, which the copy did not.

@@ -20,7 +20,8 @@ struct HMCState{
     hamiltonian::THam
     z::PhType
     adaptor::TAdapt
-    ldf::L
+    # Shared with the Hamiltonian's closures, so copying the state never copies the LDF.
+    ldf::Base.RefValue{L}
     # Statistics of the last step, kept so that they survive Gibbs, which drops component
     # transitions (see `gibbs_get_stats`).
     stat::S
@@ -86,15 +87,17 @@ end
 Turing.Inference.init_strategy(::Hamiltonian) = DynamicPPL.InitFromUniform()
 
 """
-    sample([rng,] model, sampler::Union{NUTS,HMCDA}, N; kwargs...)
+    sample([rng,] model, sampler::Union{NUTS,HMCDA}, N_or_isdone; kwargs...)
 
-Draw `N` samples from `model` using [`NUTS`](@ref) or [`HMCDA`](@ref).
+Draw `N` samples from `model` using [`NUTS`](@ref) or [`HMCDA`](@ref), or sample until
+`isdone` returns `true`.
 For these samplers, `nadapts` controls adaptation rather than `num_warmup`.
 
 # Keyword Arguments
 
 - `nadapts=sampler.n_adapts`: Maximum number of adaptation steps. `-1`, which constructors
-    set when not given `n_adapts`, selects `min(1000, N ÷ 2)`. `0` disables adaptation.
+    set when not given `n_adapts`, selects `min(1000, N ÷ 2)`, or throws with `isdone`.
+    `0` disables adaptation.
     `NUTS(0, δ)` and `HMCDA(0, δ, λ)` never adapt, regardless of `nadapts`.
 - `discard_adapt=true`: Whether to discard the first `nadapts` samples.
 - `discard_initial=discard_adapt ? nadapts : 0`: Number of initial samples to discard, drawn
@@ -109,7 +112,7 @@ function AbstractMCMC.sample(
     rng::AbstractRNG,
     model::DynamicPPL.Model,
     sampler::AdaptiveHamiltonian,
-    N::Integer;
+    N_or_isdone;
     check_model=true,
     chain_type=DEFAULT_CHAIN_TYPE,
     initial_params=Turing.Inference.init_strategy(sampler),
@@ -131,7 +134,12 @@ function AbstractMCMC.sample(
         # constructor like `NUTS()` or `NUTS(0.65)`,
         # and we should set a default for them.
         if nadapts == -1
-            _nadapts = min(1000, N ÷ 2)
+            N_or_isdone isa Integer || throw(
+                ArgumentError(
+                    "without an integer number of samples, $(nameof(typeof(sampler))) needs `nadapts` or the constructor's `n_adapts`",
+                ),
+            )
+            _nadapts = min(1000, N_or_isdone ÷ 2)
         else
             _nadapts = nadapts
         end
@@ -143,11 +151,11 @@ function AbstractMCMC.sample(
             _discard_initial = discard_initial
         end
 
-        chn = AbstractMCMC.mcmcsample(
+        chn = mcmcsample_and_bundle(
             rng,
             model,
             sampler,
-            N;
+            N_or_isdone;
             chain_type=chain_type,
             initial_state=initial_state,
             progress=progress,
@@ -160,11 +168,11 @@ function AbstractMCMC.sample(
         post_sample_hook(chn, sampler; verbose)
         return chn
     else
-        chn = AbstractMCMC.mcmcsample(
+        chn = mcmcsample_and_bundle(
             rng,
             model,
             sampler,
-            N;
+            N_or_isdone;
             chain_type=chain_type,
             initial_state=initial_state,
             progress=progress,
@@ -204,8 +212,9 @@ function AbstractMCMC.step(
     # And a Hamiltonian
     metricT = getmetricT(spl)
     metric = metricT(LogDensityProblems.dimension(ldf))
-    lp_func = Base.Fix1(LogDensityProblems.logdensity, ldf)
-    lp_grad_func = Base.Fix1(LogDensityProblems.logdensity_and_gradient, ldf)
+    ldf_ref = Ref(ldf)
+    lp_func = x -> LogDensityProblems.logdensity(ldf_ref[], x)
+    lp_grad_func = x -> LogDensityProblems.logdensity_and_gradient(ldf_ref[], x)
     hamiltonian = AHMC.Hamiltonian(metric, lp_func, lp_grad_func)
 
     # Find initial values
@@ -229,7 +238,7 @@ function AbstractMCMC.step(
         DynamicPPL.ParamsWithStats(theta, ldf, NamedTuple())
     end
 
-    state = HMCState(0, kernel, hamiltonian, z, adaptor, ldf, NamedTuple())
+    state = HMCState(0, kernel, hamiltonian, z, adaptor, ldf_ref, NamedTuple())
 
     return transition, state
 end
@@ -249,7 +258,11 @@ function AbstractMCMC.step(
     # Compute transition.
     hamiltonian = state.hamiltonian
     z = state.z
-    t = AHMC.transition(rng, hamiltonian, state.kernel, z)
+    # Refresh the momentum here, keeping `z.ℓπ`: `AHMC.refresh` recomputes it at the same
+    # `z.θ`. Once `refresh` forwards `ℓπ`, drop both lines and pass `state.kernel` below.
+    r = AHMC.rand_momentum(rng, hamiltonian.metric, hamiltonian.kinetic, z.θ)
+    z = AHMC.phasepoint(hamiltonian, z.θ, r; ℓπ=z.ℓπ)
+    t = AHMC.transition(rng, hamiltonian, state.kernel.τ, z)
 
     # Adaptation
     i = state.i + 1
@@ -271,7 +284,7 @@ function AbstractMCMC.step(
     transition = if discard_sample
         nothing
     else
-        DynamicPPL.ParamsWithStats(t.z.θ, state.ldf, t.stat)
+        DynamicPPL.ParamsWithStats(t.z.θ, state.ldf[], t.stat)
     end
     newstate = HMCState(i, kernel, hamiltonian, t.z, state.adaptor, state.ldf, t.stat)
 
@@ -500,19 +513,13 @@ function AHMCAdaptor(::Hamiltonian, ::AHMC.AbstractMetric, nadapts::Int; kwargs.
     return AHMC.Adaptation.NoAdaptation()
 end
 
-"""
-    post_sample_hook(chain::FlexiChains.VNChain, sampler::Union{HMC,NUTS,HMCDA}; kwargs...)
-
-Emit a warning message if there are divergent transitions in the chain.
-"""
-function post_sample_hook(
-    chain::FlexiChains.VNChain, ::Union{HMC,NUTS,HMCDA}; verbose::Bool=true, kwargs...
-)
-    n_divergent = round(
-        Int, sum(skipmissing(vec(chain[FlexiChains.Extra(:numerical_error)])))
-    )
-    if verbose && n_divergent > 0
-        @warn "There were $n_divergent divergent transitions. Consider reparameterising your model or using a smaller step size. For adaptive samplers such as NUTS and HMCDA, consider increasing `target_accept`."
+function warn_divergences(output::SamplingOutput, ::Union{HMC,NUTS,HMCDA}; verbose::Bool)
+    verbose || return nothing
+    for draws in eachcol(output.samples)
+        n_divergent = count(draw -> get(draw.stats, :numerical_error, false), draws)
+        if n_divergent > 0
+            @warn "There were $n_divergent divergent transitions. Consider reparameterising your model or using a smaller step size. For adaptive samplers such as NUTS and HMCDA, consider increasing `target_accept`."
+        end
     end
     return nothing
 end
@@ -525,7 +532,7 @@ function gibbs_get_parameter_values(state::HMCState)
     # In general this needs reevaluation (unless the LDF has all fixed transforms --
     # DynamicPPL handles this.)
     pws = DynamicPPL.ParamsWithStats(
-        state.z.θ, state.ldf; include_log_probs=false, include_colon_eq=false
+        state.z.θ, state.ldf[]; include_log_probs=false, include_colon_eq=false
     )
     return pws.params
 end
@@ -540,34 +547,24 @@ function gibbs_update_state!!(
 )
     # Construct a new LDF with the newly conditioned `model` (not `state.ldf.model`, which
     # contains stale conditioned values) and recompute the vectorised params.
-    new_ldf, new_params, _ = gibbs_recompute_ldf_and_params(state.ldf, model, global_vals)
+    new_ldf, new_params, _ = gibbs_recompute_ldf_and_params(state.ldf[], model, global_vals)
     # Update the Hamiltonian (because that depends on the LDF).
     metric = gen_metric(LogDensityProblems.dimension(new_ldf), spl, state)
-    lp_func = Base.Fix1(LogDensityProblems.logdensity, new_ldf)
-    lp_grad_func = Base.Fix1(LogDensityProblems.logdensity_and_gradient, new_ldf)
+    ldf_ref = Ref(new_ldf)
+    lp_func = x -> LogDensityProblems.logdensity(ldf_ref[], x)
+    lp_grad_func = x -> LogDensityProblems.logdensity_and_gradient(ldf_ref[], x)
     new_hamiltonian = AHMC.Hamiltonian(metric, lp_func, lp_grad_func)
-    # We also need to update the position variables in the PhasePoint. Writing into a copy
-    # keeps the cached `ℓπ` and gradient at the previous conditioning's values, which is safe
-    # only because `AHMC.transition` rebuilds the phasepoint from `new_hamiltonian` before
-    # using it, under `FullMomentumRefreshment`; a kernel that trusted the incoming `z.ℓπ`
-    # would start from a log-density computed under the old conditioning. It also cannot
-    # absorb a change of length, so a block whose dimension moved gets one built from scratch
-    # instead, correct by construction at the cost of one gradient.
-    new_z = if length(new_params) == length(state.z.θ)
-        z = deepcopy(state.z)
-        z.θ .= new_params
-        z
-    else
-        AHMC.phasepoint(new_hamiltonian, new_params, zero(new_params))
-    end
+    # `step` reuses `z.ℓπ`, so rebuild it: conditioning changes the target even when
+    # `z.θ` is unchanged.
+    new_z = AHMC.phasepoint(new_hamiltonian, new_params, zero(new_params))
     return HMCState(
-        state.i, state.kernel, new_hamiltonian, new_z, state.adaptor, new_ldf, state.stat
+        state.i, state.kernel, new_hamiltonian, new_z, state.adaptor, ldf_ref, state.stat
     )
 end
 
 # A `StaticHamiltonian` can take its block at a new shape with no special handling: the layout
 # is rebuilt from the current values either way, `gen_metric` builds its metric at the current
-# dimension, and the phasepoint above is rebuilt when the length moved. An
+# dimension, and the phasepoint above is always rebuilt. An
 # `AdaptiveHamiltonian` deliberately has no such method -- `gen_metric` renews its metric from
 # `state.adaptor`, whose mass matrix is sized for the shape it adapted to, and resetting the
 # adaptation mid-chain is the user's call rather than a detail of conditioning.

@@ -15,7 +15,6 @@ using StatsAPI: StatsAPI
 using StatsBase: StatsBase
 using AbstractMCMC
 using AbstractMCMC: setprogress!
-using FlexiChains
 
 using Printf: Printf
 using Random: Random
@@ -90,6 +89,7 @@ export
     setthreadsafe,
     # Sampling - AbstractMCMC
     sample,
+    SamplingOutput,
     MCMCThreads,
     MCMCDistributed,
     MCMCSerial,
@@ -173,8 +173,6 @@ export
     loadstate,
     # kwargs in SMC
     might_produce,
-    @might_produce,
-    # FlexiChains re-export
-    VNChain
+    @might_produce
 
 end

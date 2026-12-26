@@ -33,7 +33,7 @@ particle_rng(rng::AbstractRNG) = Random123.Philox2x(UInt64, rand(rng, UInt64))
 #
 
 # A `Particle` is the only mutable state. It is stored as its `TapedTask`'s "taped globals",
-# so the evaluator reaches it from inside a running model via `get_taped_globals`.
+# so the tilde overloads reach it from *inside* a running model via `get_taped_globals`.
 # This keeps all state explicit on the particle -- no `task_local_storage`.
 
 # Particle samplers replay executions in a fixed order, so they cannot run models whose
@@ -54,12 +54,12 @@ end
 
 Leaf context marking a model evaluation as a particle-filter step: `tilde_assume!!` draws from
 the prior using the particle's own generator -- or, for a conditional-SMC reference, reuses the
-retained trajectory's value at that address. The likelihood accumulator produces each
-observation's log-likelihood as an incremental weight.
+retained trajectory's value at that address -- and `tilde_observe!!` scores the observation and
+`Libtask.produce`s the increment as the particle's weight.
 """
 struct SMCContext <: DynamicPPL.AbstractContext end
 
-# `VarInfo` needs a parameter eltype; `Any` is fine here since particle MCMC never
+# `OnlyAccsVarInfo` needs a parameter eltype; `Any` is fine here since particle MCMC never
 # involves AD or tracer types (see the `get_param_eltype` docstring in DynamicPPL).
 DynamicPPL.get_param_eltype(::DynamicPPL.AbstractVarInfo, ::SMCContext) = Any
 
@@ -75,7 +75,9 @@ becomes a conditional-SMC reference pinned to that trajectory, erroring if its e
 address that trajectory lacks or finishes without reaching one it has.
 """
 mutable struct Particle{RT<:AbstractRNG,WT<:Real}
-    # The evaluator can return a different VarInfo type as it records new addresses.
+    # Abstract on purpose: the varinfo type changes as the execution proceeds, since each new
+    # address widens the raw-value accumulator's `VarNamedTuple`. Accesses go through Libtask's
+    # (already type-unstable) taped globals, so this costs nothing extra.
     varinfo::DynamicPPL.AbstractVarInfo
     rng::RT
     # `logweight` tracks whatever `DynamicPPL.LogProbType` is, so weights follow suit if it
@@ -108,20 +110,8 @@ function Particle(
     varinfo = particle_varinfo()
     args, kwargs = DynamicPPL.make_evaluate_args_and_kwargs(model, varinfo)
     particle = Particle(varinfo, rng, reference)
-    particle.task = Libtask.TapedTask(
-        particle, evaluate_particle!, model.f, args...; kwargs...
-    )
+    particle.task = Libtask.TapedTask(particle, model.f, args...; kwargs...)
     return particle
-end
-
-# Specialise on the evaluator and argument count so Libtask can tape local models too.
-function evaluate_particle!(
-    evaluator::F, model::DynamicPPL.Model, args::Vararg{Any,N}; kwargs...
-) where {F,N}
-    _, vi = evaluator(model, args...; kwargs...)
-    # consume reports produced weights and discards the evaluator's return value.
-    Libtask.get_taped_globals(Particle).varinfo = vi
-    return nothing
 end
 
 """
@@ -195,7 +185,29 @@ function DynamicPPL.tilde_assume!!(
         DynamicPPL.InitFromParams(reference, nothing)
     end
     ctx = DynamicPPL.InitContext(particle.rng, strategy, DynamicPPL.UnlinkAll())
-    return DynamicPPL.tilde_assume!!(ctx, dist, vn, template, vi)
+    x, vi = DynamicPPL.tilde_assume!!(ctx, dist, vn, template, vi)
+    particle.varinfo = vi
+    return x, vi
+end
+
+# Both tilde handlers thread the varinfo the model passed in, and mirror the result onto the
+# particle for the sweep to read between produces. Reading `particle.varinfo` instead would discard
+# whatever the model body accumulated since the previous tilde: `@addlogprob!` reaches the varinfo
+# directly rather than through a handler, so its term would never reach a chain's `loglikelihood`.
+function DynamicPPL.tilde_observe!!(
+    ::SMCContext,
+    dist::Distribution,
+    left,
+    vn::Union{VarName,Nothing},
+    template,
+    vi::DynamicPPL.AbstractVarInfo,
+)
+    particle = Libtask.get_taped_globals(Particle)
+    left, vi = DynamicPPL.tilde_observe!!(
+        DynamicPPL.DefaultContext(), dist, left, vn, template, vi
+    )
+    particle.varinfo = vi
+    return left, vi
 end
 
 """
@@ -236,25 +248,68 @@ function DynamicPPL.accumulate_observe!!(
     return DynamicPPL.acclogp(acc, Distributions.loglikelihood(dist, left))
 end
 
-# Manual prior terms did not influence a draw, so they contribute an importance weight.
-function DynamicPPL.acclogprior!!(
-    vi::DynamicPPL.VarInfo, logp; ignore_missing_accumulator=false
-)
-    if ignore_missing_accumulator && !DynamicPPL.hasacc(vi, Val(:LogPrior))
+# `@addlogprob!` and `:=` update the varinfo without passing through a tilde handler, so a trailing
+# one has nothing after it to mirror the result onto the particle, and the final varinfo is
+# unreachable: `Libtask.consume` discards the evaluator's return value once the model is done. The
+# methods below therefore mirror as the update happens, keyed on the produce-aware accumulator,
+# which only a particle carries (`trajectory_varinfo` is the set without it) and so identifies a
+# particle varinfo.
+#
+# `:=` is dispatched on the context, so its method below takes `SMCContext`. `@addlogprob!` has no
+# such hook, so the accumulator methods extend DynamicPPL's own. They dispatch on
+# `OnlyAccsVarInfo`, which every sampler uses, so their non-particle behaviour must stay identical
+# to DynamicPPL's; they belong there once it offers a context-dispatched entry point.
+function is_particle_varinfo(vi::DynamicPPL.OnlyAccsVarInfo)
+    acc_name = Val(:LogLikelihood)
+    return DynamicPPL.hasacc(vi, acc_name) &&
+           DynamicPPL.getacc(vi, acc_name) isa ProduceLogLikelihoodAccumulator
+end
+
+function acclogp_and_mirror!!(vi, acc_name, logp, ignore_missing_accumulator)
+    if ignore_missing_accumulator && !DynamicPPL.hasacc(vi, acc_name)
         return vi
     end
-    acc_name = Val(:LogLikelihood)
-    if DynamicPPL.hasacc(vi, acc_name) &&
-        DynamicPPL.getacc(vi, acc_name) isa ProduceLogLikelihoodAccumulator
-        Libtask.produce(logp)
+    vi = DynamicPPL.map_accumulator!!(acc -> DynamicPPL.acclogp(acc, logp), vi, acc_name)
+    is_particle_varinfo(vi) && (Libtask.get_taped_globals(Particle).varinfo = vi)
+    return vi
+end
+
+function DynamicPPL.accloglikelihood!!(
+    vi::DynamicPPL.OnlyAccsVarInfo, logp; ignore_missing_accumulator=false
+)
+    return acclogp_and_mirror!!(vi, Val(:LogLikelihood), logp, ignore_missing_accumulator)
+end
+
+# Particles are drawn from the prior, so an ordinary `x ~ Dist` term needs no weight of its own --
+# the draw already accounts for it. A `logprior` term added by hand never influenced a draw, so it
+# has to enter the importance weight explicitly. The produce is spelled out here only because
+# `LogPrior` is DynamicPPL's ordinary accumulator; a `loglikelihood` field needs none, since
+# `ProduceLogLikelihoodAccumulator` produces as it accumulates. A two-field `@addlogprob!` therefore
+# produces twice: the same weight, and one more point at which the sweep may resample.
+#
+# The `hasacc` guard is repeated rather than delegated so that a produced weight cannot outlive the
+# increment it stands for. Keeping the produce in this method also keeps it in a function Libtask
+# instruments: a keyword argument on `acclogp_and_mirror!!` would route the call through
+# `Core.kwcall`, which `@might_produce` does not name.
+function DynamicPPL.acclogprior!!(
+    vi::DynamicPPL.OnlyAccsVarInfo, logp; ignore_missing_accumulator=false
+)
+    acc_name = Val(:LogPrior)
+    if ignore_missing_accumulator && !DynamicPPL.hasacc(vi, acc_name)
+        return vi
     end
-    return invoke(
-        DynamicPPL.acclogprior!!,
-        Tuple{DynamicPPL.AbstractVarInfo,Any},
-        vi,
-        logp;
-        ignore_missing_accumulator,
+    is_particle_varinfo(vi) && Libtask.produce(logp)
+    return acclogp_and_mirror!!(vi, acc_name, logp, false)
+end
+
+function DynamicPPL.store_coloneq_value!!(
+    ::SMCContext, vn::VarName, right, template, vi::DynamicPPL.AbstractVarInfo
+)
+    vi = DynamicPPL.store_coloneq_value!!(
+        DynamicPPL.DefaultContext(), vn, right, template, vi
     )
+    Libtask.get_taped_globals(Particle).varinfo = vi
+    return vi
 end
 
 # Tell Libtask which calls may contain a `produce`, so it instruments them. The produce itself is in
@@ -262,7 +317,7 @@ end
 # approximating is safe (a wrongly-marked call is merely instrumented); missing a real one is not.
 #
 #   observe:      tilde_observe!! -> accumulate_observe!! -> acclogp
-#   @addlogprob!: accloglikelihood!! -> map_accumulator!! -> acclogp
+#   @addlogprob!: accloglikelihood!! -> acclogp_and_mirror!! -> map_accumulator!! -> acclogp
 #                 (the `@addlogprob! (; ...)` NamedTuple form arrives via acclogp!!, and its
 #                 `logprior` field produces in acclogprior!! itself)
 #   Gibbs:        a conditioned variable is an observation, so it hits tilde_observe!!
@@ -272,6 +327,7 @@ Libtask.@might_produce(DynamicPPL.acclogp)
 Libtask.@might_produce(DynamicPPL.tilde_assume!!)
 Libtask.@might_produce(DynamicPPL.accloglikelihood!!)
 Libtask.@might_produce(DynamicPPL.acclogprior!!)
+Libtask.@might_produce(acclogp_and_mirror!!)
 Libtask.@might_produce(DynamicPPL.map_accumulator!!)
 Libtask.@might_produce(DynamicPPL.acclogp!!)
 # Every model / submodel evaluator takes a `DynamicPPL.Model`, so this covers them all.
@@ -279,14 +335,18 @@ Libtask.@might_produce(DynamicPPL.acclogp!!)
 Libtask.might_produce_if_sig_contains(::Type{<:DynamicPPL.Model}) = true
 
 # Add the raw sampled values (`:=` included, so a chain reports them as under any other sampler;
-# they take no part in a sweep). `VarInfo`'s default `LogPrior` and `LogJacobian` are kept
+# they take no part in a sweep). `OnlyAccsVarInfo`'s default `LogPrior` and `LogJacobian` are kept
 # on purpose: `ParamsWithStats` reads them off this varinfo to fill a chain's `logprior` and
 # `logjoint` columns, and dropping them would silently omit those columns rather than error.
 function trajectory_varinfo()
-    return DynamicPPL.setacc!!(DynamicPPL.VarInfo(), DynamicPPL.RawValueAccumulator(true))
+    return DynamicPPL.setacc!!(
+        DynamicPPL.OnlyAccsVarInfo(), DynamicPPL.RawValueAccumulator(true)
+    )
 end
 
-# Replay outside a sweep uses `trajectory_varinfo` because there is no task to suspend.
+# A particle's varinfo is the same set with the produce-aware likelihood accumulator in place of the
+# default one. Outside a sweep use `trajectory_varinfo`: there a `produce` has no task to suspend,
+# and the mirroring keyed on that accumulator would write onto an unrelated particle.
 function particle_varinfo()
     return DynamicPPL.setacc!!(trajectory_varinfo(), ProduceLogLikelihoodAccumulator())
 end
@@ -613,15 +673,6 @@ function warn_initial_params_ignored(name, why, initial_params)
     return nothing
 end
 
-# An extension hook: `TuringMCMCChainsExt` overrides this to flatten `ess_per_step` into scalars.
-# It cannot specialise `AbstractMCMC.bundle_samples` on `SMC` instead, because the flattened
-# transitions have to be handed back to the generic method and that call would recurse.
-function bundle_smc_samples(transitions, model, sampler, state, chain_type; kwargs...)
-    return AbstractMCMC.bundle_samples(
-        transitions, model, sampler, state, chain_type; kwargs...
-    )
-end
-
 # SMC is a single weighted sweep, not a Markov chain: rather than fake an iteration through
 # AbstractMCMC's step loop (returning the population one particle at a time), we run the sweep
 # and bundle the whole population into the chain in one shot. `discard_initial`/`thinning` and the
@@ -659,6 +710,13 @@ function AbstractMCMC.sample(
     if callback !== nothing
         @warn "SMC runs one sweep rather than an MCMC loop, so there are no per-iteration callbacks; `callback` is ignored."
     end
+    chain = smcsample_and_bundle(rng, model, sampler, nparticles; chain_type)
+    post_sample_hook(chain, sampler; verbose)
+    return chain
+end
+
+function smcsample_and_bundle(rng, model, sampler, nparticles; chain_type)
+    check_chain_type(chain_type)
     particles = [Particle(model, particle_rng(rng)) for _ in 1:nparticles]
     logZ, ess_per_step = sweep!(
         rng, particles, sampler.resampler, sampler.multithreaded; ess=true
@@ -679,9 +737,7 @@ function AbstractMCMC.sample(
             particles[a].varinfo, (; log_normalizing_constant=logZ, ess_per_step)
         )
     end
-    chain = bundle_smc_samples(transitions, model, sampler, nothing, chain_type; kwargs...)
-    post_sample_hook(chain, sampler; verbose)
-    return chain
+    return AbstractMCMC.from_samples(chain_type, SamplingOutput(reshape(transitions, :, 1)))
 end
 
 #

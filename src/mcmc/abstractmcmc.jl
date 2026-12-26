@@ -124,21 +124,55 @@ arguments may be passed here.
 """
 post_sample_hook(chain, ::AbstractSampler; kwargs...) = nothing
 
+# A second `post_sample_hook` call would invoke user hooks typed on `Any` twice.
+warn_divergences(output, ::AbstractSampler; verbose) = nothing
+
+function mcmcsample_and_bundle(rng, model, spl, N; chain_type, kwargs...)
+    check_chain_type(chain_type)
+    output = AbstractMCMC.mcmcsample(
+        rng,
+        model,
+        spl,
+        N;
+        kwargs...,
+        chain_type=chain_type <: SamplingOutput ? chain_type : SamplingOutput,
+    )
+    # `_bundle_samples` returns a container that is not a vector or matrix unchanged.
+    output isa SamplingOutput || throw(
+        ArgumentError(
+            "Turing's `sample` needs `AbstractMCMC.samples` to return a vector or matrix",
+        ),
+    )
+    warn_divergences(output, spl; verbose=kwargs[:verbose])
+    return AbstractMCMC.from_samples(chain_type, output)
+end
+
+check_chain_type(::Type{Vector{T}}) where {T} = nothing
+check_chain_type(::Type{Matrix{T}}) where {T} = nothing
+function check_chain_type(chain_type)
+    (chain_type === Any || chain_type <: AbstractArray) && throw(
+        ArgumentError(
+            "`chain_type=$chain_type` is not supported; omit it for a `SamplingOutput`, or pass `Vector{Any}` or `Matrix{Any}` for the draws or a chain type such as `MCMCChains.Chains2`",
+        ),
+    )
+    return nothing
+end
+
 #########################################
 # Default definitions for the interface #
 #########################################
 
 function AbstractMCMC.sample(
-    model::DynamicPPL.Model, spl::AbstractSampler, N::Integer; kwargs...
+    model::DynamicPPL.Model, spl::AbstractSampler, N_or_isdone; kwargs...
 )
-    return AbstractMCMC.sample(Random.default_rng(), model, spl, N; kwargs...)
+    return AbstractMCMC.sample(Random.default_rng(), model, spl, N_or_isdone; kwargs...)
 end
 
 function AbstractMCMC.sample(
     rng::AbstractRNG,
     model::DynamicPPL.Model,
     spl::AbstractSampler,
-    N::Integer;
+    N_or_isdone;
     initial_params=init_strategy(spl),
     check_model::Bool=true,
     chain_type=DEFAULT_CHAIN_TYPE,
@@ -146,11 +180,11 @@ function AbstractMCMC.sample(
     kwargs...,
 )
     check_model && Turing._check_model(model, spl)
-    chain = AbstractMCMC.mcmcsample(
+    chain = mcmcsample_and_bundle(
         rng,
         model,
         spl,
-        N;
+        N_or_isdone;
         initial_params=Turing._convert_initial_params(initial_params),
         chain_type,
         verbose,
@@ -184,26 +218,33 @@ function AbstractMCMC.sample(
     check_model::Bool=true,
     verbose::Bool=true,
     initial_params=fill(init_strategy(spl), n_chains),
+    initial_state=nothing,
     kwargs...,
 )
+    check_chain_type(chain_type)
     check_model && Turing._check_model(model, spl)
     if !(initial_params isa AbstractVector) || length(initial_params) != n_chains
         errmsg = "`initial_params` must be an AbstractVector of length `n_chains`; one element per chain"
         throw(ArgumentError(errmsg))
     end
-    chain = AbstractMCMC.mcmcsample(
+    if n_chains == 1 && initial_state !== nothing && !(initial_state isa AbstractArray)
+        initial_state = [initial_state]
+    end
+    output = AbstractMCMC.mcmcsample(
         rng,
         model,
         spl,
         ensemble,
         N,
         n_chains;
-        chain_type,
+        chain_type=chain_type <: SamplingOutput ? chain_type : SamplingOutput,
         check_model=false, # no need to check again
         initial_params=map(Turing._convert_initial_params, initial_params),
+        initial_state,
         verbose,
         kwargs...,
     )
+    chain = AbstractMCMC.from_samples(chain_type, output)
     post_sample_hook(chain, spl; verbose)
     return chain
 end

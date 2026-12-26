@@ -11,7 +11,7 @@ export check_MoGtest_default,
 # Helper function for numerical tests
 function check_numerical(chain, varnames::Vector, exact_vals::Vector; atol=0.2, rtol=0.0)
     for (vn, val) in zip(varnames, exact_vals)
-        E = val isa Real ? mean(chain[vn]) : vec(mean(chain[vn]; dims=1))
+        E = mean(chain[vn])
         @info (varname=vn, exact=val, evaluated=E)
         @test E ≈ val atol = atol rtol = rtol
     end

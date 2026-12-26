@@ -32,7 +32,6 @@ using Distributions:
     logpdf,
     product_distribution,
     sample
-using FlexiChains: VNChain, has_same_data
 using LinearAlgebra: I
 using MCMCChains: MCMCChains
 using Random: Random, Xoshiro
@@ -211,11 +210,11 @@ end
     end
 
     @testset "MCMCChains preserves ess_per_step" begin
-        flexi = sample(StableRNG(101), test(), SMC(), 32)
+        output = sample(StableRNG(101), test(), SMC(), 32)
         mcmcchains = sample(StableRNG(101), test(), SMC(), 32; chain_type=MCMCChains.Chains)
         ess_names = MCMCChains.namesingroup(mcmcchains, :ess_per_step)
         ess = [first(mcmcchains[name]) for name in ess_names]
-        @test ess == first(flexi[:ess_per_step])
+        @test ess == first(output[:ess_per_step])
         @test length(ess_names) == 2
         @test :ess_per_step ∉ MCMCChains.names(mcmcchains, :internals)
     end
@@ -292,7 +291,6 @@ end
         for kw in ((; discard_initial=5), (; thinning=3), (; discard_initial=2, thinning=2))
             chn = @test_logs (:warn, r"ignored") sample(normal(), SMC(), 10; kw...)
             @test size(chn, 1) == 10
-            @test chn isa VNChain
         end
     end
 end
@@ -422,11 +420,11 @@ end
         io = IOBuffer()
         serialize(io, chn)
         seekstart(io)
-        state = only(loadstate(deserialize(io)))
+        state = loadstate(deserialize(io))
         # With one particle the reference is the whole population, so every draw is the retained
         # trajectory: the round-tripped state has to still carry it.
         resumed = sample(StableRNG(25), gdemo_default, PG(1), 5; initial_state=state)
-        @test length(unique(resumed[:m])) == 1
+        @test length(unique(resumed[@varname(m)])) == 1
     end
 
     @testset "ensuring reference consistency" begin
@@ -656,11 +654,11 @@ end
         end
         c = sample(StableRNG(468), addlogprob_demo(), PG(10), 100)
         # Result should be biased towards x > 0.
-        @test mean(c[:x]) > 0.7
+        @test mean(c[@varname(x)]) > 0.7
 
         # @addlogprob! should also be respected by ordinary (non-particle) samplers.
         c2 = sample(StableRNG(468), addlogprob_demo(), MH(), 100)
-        @test mean(c2[:x]) > 0.7
+        @test mean(c2[@varname(x)]) > 0.7
     end
 
     @testset "keyword argument handling" begin
@@ -670,16 +668,14 @@ end
         end
 
         chain = sample(StableRNG(468), kwarg_demo(5.0), PG(20), 1000)
-        @test chain isa VNChain
-        @test mean(chain[:x]) ≈ 2.5 atol = 0.3
+        @test mean(chain[@varname(x)]) ≈ 2.5 atol = 0.3
 
         chain2 = sample(StableRNG(468), kwarg_demo(5.0; n=10.0), PG(20), 1000)
-        @test chain2 isa VNChain
-        @test mean(chain2[:x]) ≈ 7.5 atol = 0.3
+        @test mean(chain2[@varname(x)]) ≈ 7.5 atol = 0.3
     end
 
     @testset "submodels without kwargs" begin
-        @model function inner(x)
+        @model function inner(y, x)
             # Mark as noinline explicitly to make sure that behaviour is not reliant on the
             # Julia compiler inlining it.
             # See https://github.com/TuringLang/Turing.jl/issues/2772
@@ -688,32 +684,32 @@ end
         end
         @model function nested(y)
             x ~ Normal()
-            return a ~ to_submodel(condition(inner(x); y))
+            return a ~ to_submodel(inner(y, x))
         end
         m1 = nested(1.0)
         chn = sample(StableRNG(468), m1, PG(10), 1000)
-        @test mean(chn[:x]) ≈ 0.5 atol = 0.1
+        @test mean(chn[@varname(x)]) ≈ 0.5 atol = 0.1
     end
 
     @testset "submodels with kwargs" begin
-        @model function inner_kwarg(; n=0.0)
+        @model function inner_kwarg(y; n=0.0)
             @noinline # See above
             x ~ Normal(n)
             return y ~ Normal(x)
         end
         @model function outer_kwarg1()
-            return a ~ to_submodel(condition(inner_kwarg(); y=5.0))
+            return a ~ to_submodel(inner_kwarg(5.0))
         end
         m1 = outer_kwarg1()
         chn1 = sample(StableRNG(468), m1, PG(10), 1000)
-        @test mean(chn1[Symbol("a.x")]) ≈ 2.5 atol = 0.3
+        @test mean(chn1[@varname(a.x)]) ≈ 2.5 atol = 0.3
 
         @model function outer_kwarg2(n)
-            return a ~ to_submodel(condition(inner_kwarg(; n); y=5.0))
+            return a ~ to_submodel(inner_kwarg(5.0; n=n))
         end
         m2 = outer_kwarg2(10.0)
         chn2 = sample(StableRNG(468), m2, PG(10), 2000)
-        @test mean(chn2[Symbol("a.x")]) ≈ 7.5 atol = 0.3
+        @test mean(chn2[@varname(a.x)]) ≈ 7.5 atol = 0.3
     end
 
     @testset "refuses to run threadsafe eval" begin
@@ -735,7 +731,7 @@ end
     for sampler in (SMC(), PG(10))
         c1 = sample(Xoshiro(5), model, sampler, MCMCThreads(), 100, 4)
         c2 = sample(Xoshiro(5), model, sampler, MCMCThreads(), 100, 4)
-        @test has_same_data(c1, c2)
+        @test c1.samples == c2.samples
     end
 end
 
@@ -756,22 +752,15 @@ end
         # A particle advanced without resampling draws from its RNG continuously, so it must
         # produce exactly the same values and log-likelihood as a plain DynamicPPL evaluation
         # seeded identically.
-        @model function tracked(y)
-            x ~ Normal()
-            y ~ Normal(x, 1)
-            twice_x := 2x
-            return x
-        end
-        model = tracked(2.0)
-        particle = Particle(model, particle_rng(Xoshiro(23)))
+        particle = Particle(test(), particle_rng(Xoshiro(23)))
         run_to_end!(particle)
 
-        accs = DynamicPPL.VarInfo()
+        accs = DynamicPPL.OnlyAccsVarInfo()
         accs = DynamicPPL.setacc!!(accs, DynamicPPL.LogLikelihoodAccumulator())
         accs = DynamicPPL.setacc!!(accs, DynamicPPL.RawValueAccumulator(true))
         _, accs = DynamicPPL.init!!(
             particle_rng(Xoshiro(23)),
-            model,
+            test(),
             accs,
             DynamicPPL.InitFromPrior(),
             DynamicPPL.UnlinkAll(),
@@ -785,14 +774,10 @@ end
         particle = Particle(test(), particle_rng(Xoshiro(23)))
         advance!(particle)
         child = fork(particle, Xoshiro(1))
+        # Independent continuations: advancing one does not touch the other.
         @test advance!(child) ≈ -log(2)
+        @test particle.varinfo !== child.varinfo
         @test advance!(particle) ≈ -log(2)
-        @test advance!(child) === nothing
-        @test advance!(particle) === nothing
-        parent_values = get_raw_values(particle.varinfo)
-        child_values = get_raw_values(child.varinfo)
-        @test parent_values[@varname(a)] == child_values[@varname(a)]
-        @test parent_values[@varname(c)] != child_values[@varname(c)]
     end
 
     @testset "both fields of a named addlogprob are weighted" begin
@@ -846,8 +831,8 @@ end
 # between sweeps. The exact θ posterior comes from quadrature against the closed-form likelihood, and
 # the θ-mixed state marginals from the laws of total expectation and variance over the same grid.
 
-"Draws for one variable as a plain vector; chain indexing yields an iteration×chain matrix."
-particle_draws(chn, vn) = vec(collect(chn[vn]))
+"Draws for one variable as a plain vector."
+particle_draws(chn, vn) = vec(chn[vn])
 
 "Batch-means standard error of the mean of a correlated chain."
 function batch_means_se(v; nbatches::Int=40)

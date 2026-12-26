@@ -174,20 +174,31 @@ function AbstractMCMC.step(
     return transition, newstate
 end
 
+function AbstractMCMC.step(
+    rng::AbstractRNG,
+    model::Model,
+    spl::Emcee,
+    states::AbstractVector{<:EmceeState};
+    kwargs...,
+)
+    allequal(states) || throw(
+        ArgumentError(
+            "pass one saved state per ensemble, e.g. `loadstate(output)[1:n_walkers:end]`",
+        ),
+    )
+    return AbstractMCMC.step(rng, model, spl, first(states); kwargs...)
+end
+
+# One column per walker, so that `sample` bundles each walker as a chain.
 function AbstractMCMC.bundle_samples(
     samples::Vector{<:AbstractVector},
     model::DynamicPPL.Model,
     spl::Emcee,
     state::EmceeState,
-    chain_type::Type{VNChain};
+    chain_type::Type{<:SamplingOutput};
     kwargs...,
 )
-    n_walkers = _get_n_walkers(spl)
-    chains = map(1:n_walkers) do i
-        this_walker_samples = [s[i] for s in samples]
-        AbstractMCMC.bundle_samples(
-            this_walker_samples, model, spl, state, VNChain; kwargs...
-        )
-    end
-    return AbstractMCMC.chainscat(chains...)
+    return AbstractMCMC.bundle_samples(
+        stack(samples; dims=1), model, spl, state, chain_type; kwargs...
+    )
 end
